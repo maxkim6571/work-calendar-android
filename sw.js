@@ -1,6 +1,6 @@
 /* 근무 달력 PWA Service Worker — 앱 껍데기만 캐시해 오프라인에서도 바로 열립니다.
    사용자 일정은 브라우저 localStorage 에만 있고, 이 워커는 어떤 데이터도 외부로 보내지 않습니다. */
-const CACHE = "work-calendar-pwa-v1.2.6-1";
+const CACHE = "work-calendar-pwa-v1.2.7-1";
 const ASSETS = [
   "./",
   "./index.html",

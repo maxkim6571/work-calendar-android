@@ -112,6 +112,7 @@ button { color: inherit; }
 .today-more .tm-line { display: block; }
 .today-more .tm-now { color: var(--navy); }
 .today-more .tm-work { color: var(--dim); }
+.today-more .tm-memo { color: #b45309; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Month nav ── */
 .month-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
@@ -158,6 +159,11 @@ button { color: inherit; }
   pointer-events: none; overflow: hidden;
 }
 .grid-wm svg { width: min(62%, 230px); height: auto; display: block; }
+.grid-wm img.wm-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.memo-dot {
+  position: absolute; left: 6px; bottom: 6px; width: 6px; height: 6px; border-radius: 50%;
+  background: #f59e0b; pointer-events: none;
+}
 .cell {
   position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
   min-width: 0; height: max(84px, min(112px, calc((100dvh - 170px) / var(--rows, 5))));
@@ -244,8 +250,14 @@ button { color: inherit; }
 .icon-btn.upload { background: var(--navy); border-color: var(--navy); color: #fff; }
 .icon-btn .ib-txt { font-size: 10px; font-weight: 800; letter-spacing: -0.02em; }
 
-/* ── Help text ── */
-.help-text { margin: 12px 4px 0; font-size: 14px; line-height: 1.7; color: var(--dim); }
+/* ── Help text (v1.2.7 기본 접힘 1줄 토글) ── */
+.help-toggle {
+  display: block; width: 100%; margin: 12px 0 0; padding: 11px 14px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  color: var(--navy); font-size: 13px; font-weight: 800; text-align: left; cursor: pointer;
+}
+.help-toggle:active { transform: scale(.99); }
+.help-text { margin: 8px 4px 0; font-size: 14px; line-height: 1.7; color: var(--dim); }
 
 /* ── Upcoming ── */
 .upcoming { margin-top: 28px; }
@@ -261,6 +273,10 @@ button { color: inherit; }
   padding: 14px 0; border: 0; background: transparent; text-align: left; cursor: pointer;
 }
 .up-row:active { opacity: .7; }
+.up-memo {
+  display: block; margin: -6px 0 12px; padding: 0 2px; font-size: 12.5px; font-weight: 700;
+  color: #b45309; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .up-date { font-size: 15px; font-weight: 700; }
 .up-date .today-mini { margin-left: 8px; font-size: 14px; font-weight: 700; color: var(--navy); }
 .up-pill {
@@ -305,10 +321,10 @@ button { color: inherit; }
   display: block; width: 100%; margin: 8px 0 0; font-size: 12px; font-weight: 600;
   line-height: 1.45; color: var(--dim); word-break: keep-all; overflow-wrap: break-word;
 }
-.seg-tabs { margin-top: 16px; display: grid; grid-template-columns: 1.15fr 1fr 1.1fr; gap: 4px; border-radius: 16px; background: var(--panel); padding: 4px; }
+.seg-tabs { margin-top: 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; border-radius: 16px; background: var(--panel); padding: 4px; }
 .seg-btn {
-  min-height: 44px; min-width: 0; border: 0; border-radius: 12px; padding: 8px 2px; background: transparent;
-  color: var(--dim); font-size: clamp(11.5px, 3.4vw, 14px); font-weight: 800; white-space: nowrap; overflow: hidden; cursor: pointer;
+  min-height: 44px; min-width: 0; border: 0; border-radius: 12px; padding: 8px 1px; background: transparent;
+  color: var(--dim); font-size: clamp(10.5px, 3vw, 13px); font-weight: 800; white-space: nowrap; overflow: hidden; cursor: pointer;
 }
 .seg-btn.active { background: var(--navy); color: #fff; }
 .sheet-body { margin-top: 16px; padding-bottom: 8px; }
@@ -563,6 +579,28 @@ button { color: inherit; }
   background: var(--navy); color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
   z-index: 90; max-width: 88vw; text-align: center;
 }
+
+/* ── v1.2.7 달력 배경 · 피드백 모달 ── */
+.bg-chips { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bg-chip {
+  min-height: 44px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel);
+  color: var(--text); font-size: 12.5px; font-weight: 800; padding: 6px 2px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; text-align: center; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.bg-chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.bg-chip input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.bg-chip.file { position: relative; overflow: hidden; }
+.bg-slider-row { margin-top: 14px; display: flex; align-items: center; gap: 10px; }
+.bg-slider-row span { font-size: 13px; font-weight: 700; color: var(--dim); white-space: nowrap; }
+.bg-slider-row input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--navy); height: 32px; }
+.bg-slider-row b { font-size: 13.5px; font-weight: 800; color: var(--navy); white-space: nowrap; min-width: 40px; text-align: right; }
+.fb-chips { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.fb-chip {
+  min-height: 42px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel);
+  color: var(--text); font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap;
+}
+.fb-chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
 </style>
 </head>
 <body>
@@ -602,7 +640,7 @@ button { color: inherit; }
         <span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>
       </div>
       <div class="grid-wrap">
-        <div class="grid-wm" aria-hidden="true">
+        <div class="grid-wm" id="grid-wm" aria-hidden="true">
           <svg viewBox="0 0 100 40">
             <path fill="#0058AB" fill-opacity=".06" d="M99.9856687 40H0V0h100v40z"/>
             <path fill="#FBD914" fill-opacity=".12" d="M2 20c0 9.8325 20.1163 18 48.0072 18C77.898 38 98 29.8325 98 20S77.8837 2 50.0072 2C22.1306 2 2 10.1675 2 20z"/>
@@ -637,7 +675,8 @@ button { color: inherit; }
       </div>
     </section>
 
-    <p class="help-text">날짜를 누르면 시간대별 업무와 같이 근무하는 동료를 보고 구분·시간·연차·연장근무를 바꿀 수 있어요. 아래 <b>업로드</b> 버튼으로 daily_task 엑셀(.xlsx)이나 캘린더(.ics)·JSON을 불러오면 시간대별 업무·동료까지 달력에 채워져요. 파일은 <b>이 폰 안에서만</b> 처리되고 어디에도 전송되지 않아요.</p>
+    <button class="help-toggle" type="button" id="help-toggle" aria-expanded="false" aria-controls="help-text">사용 방법 보기 ▾</button>
+    <p class="help-text" id="help-text" hidden>날짜를 누르면 시간대별 업무와 같이 근무하는 동료를 보고 구분·시간·연차·연장근무를 바꿀 수 있어요. 날짜 상세의 <b>메모</b> 탭에서 당일 이슈·인수인계·특이사항을 적어 둘 수 있고, 메모가 있는 날은 달력 칸 왼쪽 아래 주황 점으로 표시돼요. 아래 <b>업로드</b> 버튼으로 daily_task 엑셀(.xlsx)이나 캘린더(.ics)·JSON을 불러오면 시간대별 업무·동료까지 달력에 채워져요. 파일은 <b>이 폰 안에서만</b> 처리되고 어디에도 전송되지 않아요. 정보 버튼(ⓘ)에서 <b>달력 배경</b>(IKEA 워터마크 · 없음 · 내 사진 + 투명도 5~40%)과 <b>피드백 · 개선 건의</b>를 열 수 있어요.</p>
 
     <section class="upcoming" aria-label="다가오는 근무">
       <h2>다가오는 근무</h2>
@@ -655,12 +694,12 @@ button { color: inherit; }
 
 <script>
 /* ════════════════════════════════════════════════════════════════
-   근무 달력 v1.2.6 Web (PWA) — 100% 클라이언트 사이드 · 개인정보 0%
+   근무 달력 v1.2.7 Web (PWA) — 100% 클라이언트 사이드 · 개인정보 0%
    - 모든 일정·설정은 이 기기 localStorage 에만 저장됩니다.
    - 초기 시드는 한국 법정 공휴일(HOLIDAYS)만 포함합니다.
    ════════════════════════════════════════════════════════════════ */
 
-const APP_VERSION = "v1.2.6 Web";
+const APP_VERSION = "v1.2.7 Web";
 const APP_UPDATED = "2026-12-30";
 const APP_DEVELOPER = "맥스 (Max)";
 const APP_USAGE_NOTICE = "비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)";
@@ -715,6 +754,22 @@ const QUICK_TIMES = [{ start: "11:30", end: "20:30" }, { start: "12:30", end: "2
 const LS_LABEL_PREFIX = "wc_label_";
 const LS_COLOR_PREFIX = "wc_color_";
 const MAX_LABEL_LENGTH = 12;
+
+/* ── v1.2.7 달력 배경 설정 (localStorage 전용 · 서버 전송 0%) ── */
+const BG_DEFAULT_OPACITY = 10;
+const BG_PHOTO_DEFAULT_OPACITY = 15;
+const BG_MIN_OPACITY = 5;
+const BG_MAX_OPACITY = 40;
+const BG_MAX_PHOTO_PX = 900;
+const LS_BG_MODE = "wc_bg_mode";
+const LS_BG_OPACITY = "wc_bg_opacity";
+const LS_BG_PHOTO = "wc_bg_photo";
+const BG_WM_BASES = [0.06, 0.12, 0.09];
+
+/* ── v1.2.7 피드백 · 개선 건의 (무료 · 무서버) ── */
+const FEEDBACK_CATEGORIES = ["버그 신고", "개선 아이디어", "기타"];
+const FEEDBACK_ISSUE_URL = "https://github.com/maxkim6571/work-calendar-android/issues/new";
+const FEEDBACK_MAX_CONTENT = 2000;
 const COLOR_PRESETS = [
   /* ── 파스텔 24 ── */
   { id: "ikea-blue", label: "이케아 블루", bg: "#dbeafe", text: "#1d4ed8", solid: "#2563eb", vivid: false },
@@ -1025,7 +1080,25 @@ function normRec(rec) {
   if (!("orig" in rec)) rec.orig = rec.type ? { type: rec.type, time: rec.time } : null;
   if (!Array.isArray(rec.tasks)) rec.tasks = [];
   if (!Array.isArray(rec.coworkers)) rec.coworkers = [];
+  if (rec.memo != null) {
+    const m = String(rec.memo).trim();
+    if (m) rec.memo = m; else delete rec.memo;
+  }
   return rec;
+}
+
+/* ── v1.2.7 날짜별 메모 도우미 ── */
+function memoOneLine(memo, maxLen) {
+  const clean = String(memo == null ? "" : memo).replace(/\s+/g, " ").trim();
+  if (!clean) return null;
+  const limit = Math.max(1, maxLen || 60);
+  return clean.length <= limit ? clean : clean.slice(0, limit - 1).trimEnd() + "…";
+}
+function mergeMemo(incoming, existing) {
+  const inc = String(incoming == null ? "" : incoming).trim();
+  if (inc) return inc;
+  const ex = String(existing == null ? "" : existing).trim();
+  return ex || undefined;
 }
 function getDay(ds) {
   const raw = localStorage.getItem("wc_day_" + ds);
@@ -1143,6 +1216,82 @@ function nextWorkShift() {
   }
   return null;
 }
+
+/* ── v1.2.7 달력 배경 설정 도우미 (순수 함수) ── */
+function normalizeBgMode(mode) {
+  const m = String(mode || "").trim().toLowerCase();
+  return (m === "none" || m === "photo") ? m : "ikea";
+}
+function clampBgOpacity(v) {
+  if (v === null || v === undefined || v === "") return BG_DEFAULT_OPACITY;
+  const n = Number(v);
+  if (!isFinite(n)) return BG_DEFAULT_OPACITY;
+  return Math.min(BG_MAX_OPACITY, Math.max(BG_MIN_OPACITY, Math.round(n)));
+}
+function defaultBgOpacityFor(mode) {
+  return normalizeBgMode(mode) === "photo" ? BG_PHOTO_DEFAULT_OPACITY : BG_DEFAULT_OPACITY;
+}
+function bgWatermarkOpacity(base, opacity) {
+  const k = clampBgOpacity(opacity) / BG_DEFAULT_OPACITY;
+  return Math.max(0, Math.min(1, Math.round(base * k * 1000) / 1000));
+}
+function bgPhotoAlpha(opacity) {
+  return clampBgOpacity(opacity) / 100;
+}
+function getBgSettings() {
+  let mode = normalizeBgMode(typeof localStorage !== "undefined" ? localStorage.getItem(LS_BG_MODE) : "ikea");
+  const rawOp = typeof localStorage !== "undefined" ? localStorage.getItem(LS_BG_OPACITY) : null;
+  const opacity = (rawOp == null || rawOp === "") ? defaultBgOpacityFor(mode) : clampBgOpacity(rawOp);
+  const photo = (typeof localStorage !== "undefined" ? localStorage.getItem(LS_BG_PHOTO) : "") || "";
+  if (mode === "photo" && !photo) mode = "ikea";
+  return { mode, opacity, photo };
+}
+function setBgMode(mode) { localStorage.setItem(LS_BG_MODE, normalizeBgMode(mode)); }
+function setBgOpacity(v) { localStorage.setItem(LS_BG_OPACITY, String(clampBgOpacity(v))); }
+function setBgPhoto(dataUrl) {
+  if (dataUrl) localStorage.setItem(LS_BG_PHOTO, dataUrl);
+  else localStorage.removeItem(LS_BG_PHOTO);
+}
+function resetBgPhoto() {
+  localStorage.removeItem(LS_BG_PHOTO);
+  setBgMode("ikea");
+  setBgOpacity(BG_DEFAULT_OPACITY);
+}
+function applyCalendarBackground() {
+  if (typeof document === "undefined") return;
+  const wm = document.getElementById("grid-wm");
+  if (!wm) return;
+  const s = getBgSettings();
+  const svg = wm.querySelector("svg");
+  let img = wm.querySelector("img.wm-photo");
+  if (s.mode === "none") {
+    if (svg) svg.style.display = "none";
+    if (img) img.style.display = "none";
+    return;
+  }
+  if (s.mode === "photo" && s.photo) {
+    if (svg) svg.style.display = "none";
+    if (!img) {
+      img = document.createElement("img");
+      img.className = "wm-photo";
+      img.alt = "";
+      wm.appendChild(img);
+    }
+    if (img.getAttribute("src") !== s.photo) img.src = s.photo;
+    img.style.display = "block";
+    img.style.opacity = String(bgPhotoAlpha(s.opacity));
+    return;
+  }
+  if (img) img.style.display = "none";
+  if (svg) {
+    svg.style.display = "block";
+    const paths = svg.querySelectorAll("path");
+    for (let i = 0; i < paths.length; i++) {
+      paths[i].setAttribute("fill-opacity", String(bgWatermarkOpacity(BG_WM_BASES[i] != null ? BG_WM_BASES[i] : 0.06, s.opacity)));
+    }
+  }
+}
+
 function renderTop() {
   TODAY_OBJ = new Date();
   TODAY_STR = fmtDate(TODAY_OBJ);
@@ -1183,6 +1332,8 @@ function renderTop() {
   }
   const nw = nextWorkShift();
   if (nw) lines.push(`<span class="tm-line tm-work">다음 근무 ${esc(dayTitle(nw.date))} · ${esc(shiftText(nw.rec))}</span>`);
+  const todayMemo = memoOneLine(rec && rec.memo);
+  if (todayMemo) lines.push(`<span class="tm-line tm-memo">📝 ${esc(todayMemo)}</span>`);
   const more = document.getElementById("today-more");
   more.innerHTML = lines.join("");
   more.hidden = lines.length === 0;
@@ -1238,6 +1389,7 @@ function renderCalendar() {
 
   const grid = document.getElementById("cal-grid");
   grid.innerHTML = "";
+  applyCalendarBackground();
   const first = new Date(curYear, curMonth, 1);
   const startDow = first.getDay();
   const daysIn = new Date(curYear, curMonth + 1, 0).getDate();
@@ -1290,11 +1442,13 @@ function renderCalendar() {
     cell.type = "button";
     cell.className = "cell" + (inMonth ? "" : " other") + (isToday ? " today" : "");
     if (isToday) cell.setAttribute("aria-current", "date");
-    cell.setAttribute("aria-label", `${dayTitle(ds)}${hol ? " " + hol : ""} ${daySubText(rec)}${isToday ? ", 오늘" : ""}${taskCount > 0 ? `, 시간대별 업무 ${taskCount}개` : ""}. 눌러서 상세 보기`);
+    const hasMemo = !!(rec && rec.memo && String(rec.memo).trim());
+    cell.setAttribute("aria-label", `${dayTitle(ds)}${hol ? " " + hol : ""} ${daySubText(rec)}${isToday ? ", 오늘" : ""}${hasMemo ? ", 메모 있음" : ""}${taskCount > 0 ? `, 시간대별 업무 ${taskCount}개` : ""}. 눌러서 상세 보기`);
     cell.innerHTML = `
       <span class="c-day${hol || dow === 0 ? " sun" : dow === 6 ? " sat" : ""}${hol ? " hol" : ""}">${d.getDate()}${isToday ? '<span class="today-pill">오늘</span>' : ""}${markers}</span>
       <span class="hol-line">${hol ? esc(hol) : ""}</span>
       ${body}
+      ${hasMemo ? '<span class="memo-dot" aria-hidden="true"></span>' : ""}
       ${taskCount > 0 ? '<span class="task-dot" aria-hidden="true"></span>' : ""}`;
     cell.addEventListener("click", () => {
       if (Date.now() - LAST_SWIPE_AT < 400) return;
@@ -1375,6 +1529,13 @@ function renderUpcoming() {
       <span class="up-pill" data-k="${kindOfRec(rec) || ""}">${esc(badgeText)}</span>`;
     btn.addEventListener("click", () => openDayModal(date));
     li.appendChild(btn);
+    const memoLine = memoOneLine(rec.memo);
+    if (memoLine) {
+      const mm = document.createElement("span");
+      mm.className = "up-memo";
+      mm.textContent = "📝 " + memoLine;
+      li.appendChild(mm);
+    }
     ul.appendChild(li);
   });
 }
@@ -1554,14 +1715,17 @@ function renderDayModal() {
   const isToday = ds === TODAY_STR;
   const taskCount = ((rec && rec.tasks) || []).length;
   const mateCount = ((rec && rec.coworkers) || []).length;
+  const hasMemo = !!(rec && rec.memo && String(rec.memo).trim());
   const tabs = [
     ["tasks", `시간대별 업무${taskCount > 0 ? ` ${taskCount}` : ""}`],
     ["mates", `같이 근무${mateCount > 0 ? ` ${mateCount}` : ""}`],
-    ["edit", "구분·시간 수정"]
+    ["edit", "구분·시간 수정"],
+    ["memo", `메모${hasMemo ? " ✓" : ""}`]
   ];
   let body = "";
   if (MODAL.tab === "tasks") body = tasksTabHtml(ds, rec);
   else if (MODAL.tab === "mates") body = matesTabHtml(rec);
+  else if (MODAL.tab === "memo") body = memoTabHtml(ds, rec);
   else body = editTabHtml(ds, rec);
 
   showModal(`
@@ -1601,6 +1765,7 @@ function renderDayModal() {
         tasks: prev.tasks || [], coworkers: prev.coworkers || [],
         userEdited: true, leaveHours: null, leaveStart: null, leaveEnd: null, overtimeHours: null
       };
+      if (prev.memo) next.memo = prev.memo;
       saveDay(ds, next);
       closeModal();
       renderCalendar();
@@ -1618,7 +1783,52 @@ function renderDayModal() {
 
   if (MODAL.tab === "tasks") bindTasksTab(ds, rec);
   else if (MODAL.tab === "mates") bindMatesTab(ds, rec);
+  else if (MODAL.tab === "memo") bindMemoTab(ds, rec);
   else bindEditTab(ds, rec);
+}
+
+/* ── v1.2.7 탭 4: 날짜별 메모장 ── */
+function memoTabHtml(ds, rec) {
+  const memo = (rec && rec.memo) ? String(rec.memo) : "";
+  return `<label class="fld"><span>날짜 메모 — 당일 이슈 · 인수인계 · 특이사항</span>
+    <textarea id="memo-input" rows="5" maxlength="2000" placeholder="예: 당일 이슈, 인수인계, 특이사항 입력…">${esc(memo)}</textarea>
+  </label>
+  <div class="row-btns">
+    <button class="btn-navy flex1" type="button" id="memo-save">저장</button>
+    <button class="btn-panel" type="button" id="memo-clear">지우기</button>
+  </div>
+  <p class="hint">메모가 있는 날은 달력 칸 왼쪽 아래 주황 점과 오늘·다가오는 근무 1줄 요약으로 표시돼요. 엑셀·.ics·JSON을 가져와도 저장된 메모는 덮어쓰지 않고 보존돼요.</p>`;
+}
+function bindMemoTab(ds, rec) {
+  const ta = document.getElementById("memo-input");
+  const saveBtn = document.getElementById("memo-save");
+  const clearBtn = document.getElementById("memo-clear");
+  const writeMemo = (text) => {
+    const t = String(text || "").trim();
+    const prev = getDay(ds);
+    if (!prev) {
+      if (!t) return;
+      saveDay(ds, { type: "", time: "", orig: null, tasks: [], coworkers: [], userEdited: false, memo: t });
+      return;
+    }
+    const next = Object.assign({}, prev);
+    if (t) next.memo = t; else delete next.memo;
+    saveDay(ds, next);
+  };
+  if (saveBtn) saveBtn.addEventListener("click", () => {
+    const t = ta ? ta.value : "";
+    writeMemo(t);
+    renderDayModal();
+    renderCalendar();
+    toast(t.trim() ? "메모를 저장했어요." : "메모를 지웠어요.");
+  });
+  if (clearBtn) clearBtn.addEventListener("click", () => {
+    if (ta) ta.value = "";
+    writeMemo("");
+    renderDayModal();
+    renderCalendar();
+    toast("메모를 지웠어요.");
+  });
 }
 
 function quickRowHtml(rec) {
@@ -2275,6 +2485,7 @@ function bindEditTab(ds, rec) {
       userEdited: true,
       leaveHours: outLeaveHours, leaveStart: outLeaveStart, leaveEnd: outLeaveEnd, overtimeHours: outOvertime
     };
+    if (prev && prev.memo) next.memo = prev.memo;
     saveDay(ds, next);
     closeModal();
     renderCalendar();
@@ -2479,6 +2690,16 @@ function openMyNameModal() {
 /* ── 정보 · 업데이트 내역 모달 ── */
 const APP_CHANGELOG = [
   {
+    version: "1.2.7 Web", date: "2026-12-30", title: "사용 방법 접기 · 달력 배경 · 날짜별 메모 · 피드백",
+    items: [
+      "📖 사용 방법 기본 접힘 1줄 토글 — 「사용 방법 보기 ▾」를 누르면 펼쳐집니다",
+      "🖼 달력 배경 설정: IKEA 워터마크 · 없음(순백) · 내 사진 선택 + 투명도 5~40% (사진은 기기 안에서만 최대 900px JPEG로 저장 · 서버 전송 0%)",
+      "📝 날짜별 메모장: 날짜 상세 4번째 「메모」 탭 — 달력 주황 점 · 오늘/다가오는 근무 1줄 요약 · 엑셀/.ics/JSON 가져오기에서도 보존",
+      "💬 피드백 · 개선 건의: 버그 신고 / 개선 아이디어 / 기타 — GitHub Issues로 보내기 또는 카톡용 복사",
+      "📶 오프라인 지원 · 모든 일정·설정은 이 브라우저(localStorage) 안에만 저장"
+    ]
+  },
+  {
     version: "1.2.6 Web", date: "2026-12-30", title: "무료 웹앱(PWA) · 시간단위 연차 · 연장근무 · 색상 40종",
     items: [
       "아이폰·안드로이드·PC 어디서나 0원으로 쓰는 홈 화면 앱(PWA) — 사파리/크롬에서 공유 → 홈 화면에 추가",
@@ -2540,6 +2761,10 @@ function openInfoModal() {
     <div class="info-row"><span>개발자</span><b>${esc(APP_DEVELOPER)}</b></div>
     <p class="info-notice">${esc(APP_USAGE_NOTICE)}</p>
   </div>
+  <div class="row-btns" style="margin-top:12px;">
+    <button class="btn-panel flex1" type="button" id="info-bg">🖼 달력 배경 설정</button>
+    <button class="btn-navy flex1" type="button" id="info-feedback">💬 피드백 · 개선 건의</button>
+  </div>
   <div class="guide-box">
     <h3>📲 아이폰 홈 화면에 추가하는 방법</h3>
     <ol>
@@ -2550,6 +2775,203 @@ function openInfoModal() {
     <p>홈 화면의 <b>근무 달력</b> 아이콘으로 열면 주소창 없는 앱처럼 열리고, 한 번 열어 두면 <b>인터넷 없이도</b> 열려요. 모든 일정은 이 폰 안에만 저장돼요.</p>
   </div>
   <div class="chg-list">${cards}</div>`);
+  const ib = document.getElementById("info-bg");
+  if (ib) ib.addEventListener("click", openBgModal);
+  const ifb = document.getElementById("info-feedback");
+  if (ifb) ifb.addEventListener("click", openFeedbackModal);
+}
+
+/* ── v1.2.7 달력 배경 설정 모달 (localStorage 전용) ── */
+function renderBgModal() {
+  const s = getBgSettings();
+  const hasPhoto = !!s.photo;
+  showModal(`<div class="sheet-head">
+    <div>
+      <h2>🖼 달력 배경</h2>
+      <p class="m-sub">달력 뒤에 비치는 무늬·사진과 진하기를 바꿔요</p>
+    </div>
+    <button class="close-btn" type="button" data-close aria-label="닫기">✕</button>
+  </div>
+  <div class="bg-chips" role="group" aria-label="달력 배경 선택">
+    <button class="bg-chip${s.mode === "ikea" ? " on" : ""}" type="button" data-bgmode="ikea" aria-pressed="${s.mode === "ikea"}">IKEA 워터마크</button>
+    <button class="bg-chip${s.mode === "none" ? " on" : ""}" type="button" data-bgmode="none" aria-pressed="${s.mode === "none"}">없음 (순백)</button>
+    <label class="bg-chip file${s.mode === "photo" ? " on" : ""}">${hasPhoto ? "내 사진 변경" : "내 사진 선택"}<input type="file" id="bg-photo-input" accept="image/*" aria-label="내 사진 선택"></label>
+  </div>
+  ${hasPhoto ? `<div class="row-btns" style="margin-top:8px;"><button class="btn-panel" type="button" id="bg-photo-del">사진 삭제 · IKEA 워터마크로 되돌리기</button></div>` : ""}
+  <div class="bg-slider-row">
+    <span>투명도</span>
+    <input type="range" id="bg-opacity" min="${BG_MIN_OPACITY}" max="${BG_MAX_OPACITY}" step="1" value="${s.opacity}" aria-label="배경 투명도 5~40%">
+    <b id="bg-opacity-val">${s.opacity}%</b>
+  </div>
+  <p class="hint">투명도 5% ~ 40%. 기본은 IKEA 워터마크 10%이고, 내 사진을 선택하면 15%로 맞춰져요. 사진은 이 브라우저 안에서만 최대 ${BG_MAX_PHOTO_PX}px JPEG로 줄여 저장되고 어디에도 전송되지 않아요.</p>
+  <div class="row-btns"><button class="btn-navy flex1" type="button" data-close>닫기</button></div>`);
+
+  document.querySelectorAll("[data-bgmode]").forEach(el => {
+    el.addEventListener("click", () => {
+      setBgMode(el.getAttribute("data-bgmode"));
+      applyCalendarBackground();
+      renderBgModal();
+    });
+  });
+  const slider = document.getElementById("bg-opacity");
+  const val = document.getElementById("bg-opacity-val");
+  if (slider) {
+    slider.addEventListener("input", () => {
+      const v = clampBgOpacity(slider.value);
+      setBgOpacity(v);
+      if (val) val.textContent = `${v}%`;
+      applyCalendarBackground();
+    });
+  }
+  const del = document.getElementById("bg-photo-del");
+  if (del) del.addEventListener("click", () => {
+    resetBgPhoto();
+    applyCalendarBackground();
+    renderBgModal();
+    toast("내 사진을 삭제하고 IKEA 워터마크로 되돌렸어요.");
+  });
+  const fi = document.getElementById("bg-photo-input");
+  if (fi) fi.addEventListener("change", () => {
+    const file = fi.files && fi.files[0];
+    if (file) handleBgPhotoFile(file);
+  });
+}
+function openBgModal() { renderBgModal(); }
+function resizeImageFileToDataUrl(file, maxPx, quality) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("파일을 읽지 못했어요."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("이미지를 열지 못했어요."));
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, (maxPx || BG_MAX_PHOTO_PX) / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 1) * scale));
+          const h = Math.max(1, Math.round((img.height || 1) * scale));
+          const cv = document.createElement("canvas");
+          cv.width = w; cv.height = h;
+          cv.getContext("2d").drawImage(img, 0, 0, w, h);
+          resolve(cv.toDataURL("image/jpeg", quality || 0.82));
+        } catch (e) { reject(e); }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+async function handleBgPhotoFile(file) {
+  try {
+    const dataUrl = await resizeImageFileToDataUrl(file, BG_MAX_PHOTO_PX, 0.82);
+    try {
+      setBgPhoto(dataUrl);
+    } catch (e) {
+      toast("사진이 너무 커서 이 브라우저에 저장하지 못했어요. 더 작은 사진으로 다시 시도해 주세요.");
+      renderBgModal();
+      return;
+    }
+    setBgMode("photo");
+    setBgOpacity(BG_PHOTO_DEFAULT_OPACITY);
+    applyCalendarBackground();
+    renderBgModal();
+    toast(`달력 배경 사진을 저장했어요. (투명도 ${BG_PHOTO_DEFAULT_OPACITY}%)`);
+  } catch (e) {
+    toast("사진을 불러오지 못했어요. 다른 사진으로 다시 시도해 주세요.");
+  }
+}
+
+/* ── v1.2.7 피드백 · 개선 건의 (무료 · 무서버 · GitHub Issues + 카톡용 복사) ── */
+function feedbackPayload(category, content, version, deviceInfo) {
+  const clean = String(content == null ? "" : content).trim().slice(0, FEEDBACK_MAX_CONTENT);
+  if (!clean) return null;
+  const cat = FEEDBACK_CATEGORIES.includes(category) ? category : "개선 아이디어";
+  const ver0 = String(version || "");
+  const ver = ver0.startsWith("v") ? ver0 : `v${ver0}`;
+  const firstLine = (clean.split(/\r?\n/)[0] || "").trim().slice(0, 50);
+  const title = `[${cat}] ${firstLine}`;
+  const body = `${clean}\n\n---\n- 앱 버전: ${ver}\n- 기기/OS: ${String(deviceInfo || "").trim() || "알 수 없음"}\n- 카테고리: ${cat}`;
+  const url = `${FEEDBACK_ISSUE_URL}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+  const clipboardText = `[근무 달력 ${ver} 피드백 · ${cat}]\n${clean}`;
+  return { category: cat, title, body, url, clipboardText };
+}
+function feedbackDeviceInfo() {
+  const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && typeof navigator !== "undefined" && (navigator.maxTouchPoints || 0) > 1);
+  if (ios) return "Web/iOS";
+  if (/Android/i.test(ua)) return "Web/Android";
+  return "Web/PC";
+}
+function fallbackCopyText(text) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch (e) { return false; }
+}
+function copyTextToClipboard(text) {
+  if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopyText(text));
+  }
+  return Promise.resolve(fallbackCopyText(text));
+}
+function renderFeedbackModal() {
+  const st = FEEDBACK_STATE;
+  showModal(`<div class="sheet-head">
+    <div>
+      <h2>💬 피드백 · 개선 건의</h2>
+      <p class="m-sub">불편한 점이나 추가됐으면 하는 기능을 자유롭게 적어 주세요!</p>
+    </div>
+    <button class="close-btn" type="button" data-close aria-label="닫기">✕</button>
+  </div>
+  <div class="fb-chips" role="group" aria-label="피드백 종류">
+    ${FEEDBACK_CATEGORIES.map(c => `<button class="fb-chip${c === st.category ? " on" : ""}" type="button" data-fbcat="${esc(c)}" aria-pressed="${c === st.category}">${esc(c)}</button>`).join("")}
+  </div>
+  <label class="fld"><span>내용</span>
+    <textarea id="fb-input" rows="5" maxlength="${FEEDBACK_MAX_CONTENT}" placeholder="불편한 점이나 추가됐으면 하는 기능을 자유롭게 적어 주세요!">${esc(st.draft)}</textarea>
+  </label>
+  <p class="hint">앱 버전(${esc(APP_VERSION)})과 기기/OS(${esc(feedbackDeviceInfo())})만 함께 적혀요. 개인 일정 · 동료 이름 · 메모 내용은 절대 첨부되지 않아요. GitHub 계정이 있으면 「GitHub로 보내기」, 없으면 「카톡용 복사」로 맥스님께 붙여넣어 보내 주세요.</p>
+  <div class="row-btns">
+    <button class="btn-navy flex1" type="button" id="fb-github">GitHub로 보내기</button>
+    <button class="btn-panel flex1" type="button" id="fb-copy">카톡용 복사</button>
+  </div>`);
+  const ta = document.getElementById("fb-input");
+  document.querySelectorAll("[data-fbcat]").forEach(el => {
+    el.addEventListener("click", () => {
+      FEEDBACK_STATE.draft = ta ? ta.value : "";
+      FEEDBACK_STATE.category = el.getAttribute("data-fbcat") || "개선 아이디어";
+      renderFeedbackModal();
+    });
+  });
+  const gh = document.getElementById("fb-github");
+  if (gh) gh.addEventListener("click", () => {
+    const p = feedbackPayload(FEEDBACK_STATE.category, ta ? ta.value : "", APP_VERSION, feedbackDeviceInfo());
+    if (!p) { toast("내용을 먼저 입력해 주세요."); return; }
+    try {
+      window.open(p.url, "_blank", "noopener");
+    } catch (e) {
+      copyTextToClipboard(p.clipboardText);
+      toast("브라우저를 열 수 없어 카톡용 문구로 복사했어요.");
+    }
+  });
+  const cp = document.getElementById("fb-copy");
+  if (cp) cp.addEventListener("click", () => {
+    const p = feedbackPayload(FEEDBACK_STATE.category, ta ? ta.value : "", APP_VERSION, feedbackDeviceInfo());
+    if (!p) { toast("내용을 먼저 입력해 주세요."); return; }
+    copyTextToClipboard(p.clipboardText);
+    toast("복사했어요! 맥스님께 카톡으로 붙여넣어 보내 주세요.");
+  });
+}
+let FEEDBACK_STATE = { category: "개선 아이디어", draft: "" };
+function openFeedbackModal() {
+  FEEDBACK_STATE = { category: "개선 아이디어", draft: "" };
+  renderFeedbackModal();
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -3081,6 +3503,7 @@ function parseDayObject(o) {
   if (o.leaveEnd) rec.leaveEnd = String(o.leaveEnd);
   if (o.overtimeHours != null && isFinite(Number(o.overtimeHours))) rec.overtimeHours = Number(o.overtimeHours);
   if (o.userEdited) rec.userEdited = true;
+  if (o.memo != null && String(o.memo).trim()) rec.memo = String(o.memo).trim();
   return rec;
 }
 function parseJsonSchedule(text) {
@@ -3162,6 +3585,9 @@ function mergeExcelUpdates(updates) {
         coworkers: incoming.coworkers.length > 0 ? incoming.coworkers : ((existing && existing.coworkers) || []),
         userEdited: false
       };
+      // v1.2.7: 엑셀 업로드가 저장된 날짜 메모를 덮어쓰지 않도록 보존합니다.
+      const memo = mergeMemo(incoming.memo, existing && existing.memo);
+      if (memo) next.memo = memo;
       saveDay(ds, next);
       updated++;
     } else if (existing) {
@@ -3170,7 +3596,10 @@ function mergeExcelUpdates(updates) {
       }));
       updated++;
     } else {
-      saveDay(ds, { type: "", time: "", orig: null, tasks: [], coworkers: incoming.coworkers, userEdited: false });
+      const blank = { type: "", time: "", orig: null, tasks: [], coworkers: incoming.coworkers, userEdited: false };
+      const memo = mergeMemo(incoming.memo, null);
+      if (memo) blank.memo = memo;
+      saveDay(ds, blank);
       updated++;
     }
   }
@@ -3182,6 +3611,9 @@ function importDaysOverwrite(updates) {
     const existing = getDay(ds);
     const baseline = incoming.orig || (existing ? (existing.orig || (existing.type ? { type: existing.type, time: existing.time } : null)) : null) || (incoming.type ? { type: incoming.type, time: incoming.time } : null);
     const next = Object.assign({}, incoming, { orig: baseline });
+    // v1.2.7: .ics / .json / .csv 가져오기에도 기존 날짜 메모를 보존합니다.
+    const memo = mergeMemo(incoming.memo, existing && existing.memo);
+    if (memo) next.memo = memo; else delete next.memo;
     saveDay(ds, next);
     n++;
   }
@@ -3445,6 +3877,18 @@ function initApp() {
   document.getElementById("modal-bg").addEventListener("click", e => { if (e.target.id === "modal-bg") closeModal(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !document.getElementById("modal-bg").hidden) closeModal(); });
 
+  // v1.2.7: 사용 방법 기본 접힘 1줄 토글
+  const helpToggle = document.getElementById("help-toggle");
+  const helpText = document.getElementById("help-text");
+  if (helpToggle && helpText) {
+    helpToggle.addEventListener("click", () => {
+      const open = helpText.hidden;
+      helpText.hidden = !open;
+      helpToggle.setAttribute("aria-expanded", String(open));
+      helpToggle.textContent = open ? "사용 방법 접기 ▴" : "사용 방법 보기 ▾";
+    });
+  }
+
   document.getElementById("today-btn").addEventListener("click", () => openDayModal(TODAY_STR));
   document.getElementById("leave-annual").addEventListener("click", openLeaveModal);
   document.getElementById("leave-sick").addEventListener("click", openLeaveModal);
@@ -3503,6 +3947,7 @@ function initApp() {
   });
 
   syncKindStyleSheet();
+  applyCalendarBackground();
   renderCalendar();
 
   if ("serviceWorker" in navigator) {
