@@ -2,7 +2,7 @@
 
 회사 근무 일정을 한눈에 보고, 시간대별 업무와 같이 근무하는 동료를 확인하는 **네이티브 Kotlin + XML 안드로이드 앱**과 **5×5 홈 화면 위젯**입니다.
 
-- **현재 버전**: `v1.2.4` (versionCode 8)
+- **현재 버전**: `v1.2.5` (versionCode 9)
 - **업데이트 날짜**: `2026-12-30`
 - **개발자**: 맥스 (Max)
 - **이용 범위**: **비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)** — 자세한 내용은 [`LICENSE`](LICENSE) 참고
@@ -28,13 +28,36 @@
   - **공유 시트 수신**(`ACTION_SEND` / `ACTION_VIEW`) — 쉐어포인트 · 카카오톡 · 내 파일에서 '근무 달력'으로 공유
   - **링크 붙여넣기 가져오기** — 공개 `.xlsx` · `.json` 링크, 구글 시트 링크 자동 변환
   - 가져오기는 날짜별 **안전 병합**: 앱에서 직접 수정한 날(`userEdited`)과 `특근` · `연차` · `병가`인 날의 구분 · 시간 · 원래 스케줄은 보존
-- **홈 화면 5×5 위젯**: 한 달 근무 달력을 홈 화면에 표시, ↻ 버튼으로 새로고침
+- **홈 화면 5×5 위젯**: 한 달 근무 달력을 홈 화면에 표시, ↻ 버튼으로 새로고침. **크기 조절 시 글자·모서리·뱃지·테두리는 1:1 비율 유지**(v1.2.5 — 동적 리사이즈 렌더링 · fitCenter), 세로로 늘리면 달력 칸(행 높이)만 넓어짐
 - **내 이름 설정**: 설정 → 데이터 → **내 이름**에 이름을 저장하면 엑셀에서 내 행을 찾고, 동료 목록에 `(나)`로 표시합니다. (이름은 저장소 · APK에 들어 있지 않습니다.)
 - **인앱 자동 업데이트 (v1.2.4)**: 설정 → **🔄 앱 업데이트 확인**으로 GitHub Releases의 최신 버전을 확인하고 새 버전을 내려받아 설치
 
 ---
 
-## 🆕 v1.2.4 (2026-12-30) — 인앱 자동 업데이트 · 버전 · 업데이트 내역
+## 🆕 v1.2.5 (2026-12-30) — 위젯 비율 유지 (동적 리사이즈 렌더링 · fitCenter)
+
+- **🪟 위젯을 늘려도 글자가 찌그러지지 않음** (`WidgetCalendarRenderer.kt` + `WorkCalendarWidgetProvider.kt` + `WidgetSizing.kt`)
+  - `res/layout/widget_work_calendar.xml`: `ImageView` `scaleType`을 `fitXY` → **`fitCenter`**로 변경 (비율이 어긋나도 늘여서 찌그러뜨리지 않음)
+  - `WidgetSizing.kt` (신규 · 순수 Kotlin): AppWidget 옵션 규약에 맞게 실제 위젯 dp 크기를 읽음
+    - 세로(portrait): 가로 = `OPTION_APPWIDGET_MIN_WIDTH`, 세로 = `OPTION_APPWIDGET_MAX_HEIGHT`
+    - 가로(landscape): 가로 = `OPTION_APPWIDGET_MAX_WIDTH`, 세로 = `OPTION_APPWIDGET_MIN_HEIGHT`
+    - 값이 비어 있거나 비정상이면 반대 방향 값 → 기본값(250 × 250dp) 순으로 보정
+    - `density` 기준으로 **실제 픽셀 가로·세로 비율에 딱 맞는 Bitmap** 크기를 계산하고, 최대 픽셀 상한(**1400 × 1800px**)을 넘으면 비율을 유지한 채 함께 축소
+  - `WorkCalendarWidgetProvider.kt`:
+    - `onAppWidgetOptionsChanged(...)`에서 받은 `newOptions`로 **리사이즈 직후 즉시 다시 렌더링**
+    - `onUpdate` · `ACTION_WIDGET_REFRESH` · 앱 내 `updateAllWidgets()` 모두 각 `appWidgetId`의 현재 `getAppWidgetOptions(id)` 크기를 읽어 그 크기에 딱 맞게 렌더링
+  - `WidgetCalendarRenderer.kt`:
+    - 헤더 · 요일 행 높이 · 글자 크기 · 모서리 반경 · 뱃지 · 테두리를 모두 **가로 폭 기준**으로 계산 → 세로로 길게 늘리면 **달력 행(셀 공간)만 여유 있게 늘어나고 글자는 원래 비율 그대로**
+    - 블록 안 세 줄(구분 · 시작 · 종료)과 연차/병가 두 줄은 블록 안에 **가운데 정렬**해 어떤 크기에서도 균형 있게 보임
+  - `build.gradle.kts`: `versionCode = 9`, `versionName = "1.2.5"`, `BUILD_DATE = "2026-12-30"`
+  - `ImportSource.kt` User-Agent → `WorkCalendar/1.2.5` (`AppUpdater.kt`는 `BuildConfig.VERSION_NAME` 사용 → 자동으로 `WorkCalendar/1.2.5`)
+  - `AppChangelog.kt`: 맨 위에 `v1.2.5 (2026-12-30)` 항목 추가
+  - **JVM 단위 테스트** `WidgetSizingTest` 7건 추가 — 세로/가로 옵션 선택 · 비정상 값 보정 · dp→px 비율 · 최대 상한 비율 유지 축소 · 0 밀도 방어
+- **🚀 GitHub 자동 Release 배포**: 클린 소스 `main` push + Release [`v1.2.5`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.5) APK 업로드 (같은 고정 서명 키 → `v1.2.4` 위에 삭제 없이 덮어쓰기 설치, 인앱 **🔄 앱 업데이트 확인**으로 바로 업데이트 가능)
+
+---
+
+## 📜 v1.2.4 (2026-12-30) — 인앱 자동 업데이트 · 버전 · 업데이트 내역
 
 - **🔄 인앱 자동 업데이트** (`AppUpdater.kt` + `MainActivity.kt` + `AndroidManifest.xml`)
   - `https://api.github.com/repos/maxkim6571/work-calendar-android/releases/latest` 호출
@@ -59,7 +82,8 @@
 
 | 버전 | 날짜 | 핵심 변경 사항 |
 |---|---|---|
-| **v1.2.4** | 2026-12-30 | GitHub 인앱 자동 업데이트 · 버전/날짜/업데이트 내역 화면 · 개발자/이용 범위 표시 · 공휴일 기반 클린 공개 배포판 |
+| **v1.2.5** | 2026-12-30 | 위젯 크기 조절 시 글자 비율 1:1 유지(동적 리사이즈 렌더링 · fitCenter) · GitHub 자동 Release 배포 |
+| v1.2.4 | 2026-12-30 | GitHub 인앱 자동 업데이트 · 버전/날짜/업데이트 내역 화면 · 개발자/이용 범위 표시 · 공휴일 기반 클린 공개 배포판 |
 | v1.2.3 | 2026-12-30 | 바텀시트 스크롤 닫힘 버그 수정 · 원래 스케줄 잘림 해결 · 색상 24종 · 표시 이름 변경(8종) |
 | v1.2.2 | 2026-12-30 | 이케아 공식 연차 규정(1~2년차 20일 · 최대 25일) · 공식 IKEA 간판 아이콘 · 달력 워터마크 |
 | v1.2.1 | 2026-12-30 | 달력 가로 스와이프 세로 흔들림 방지 |
@@ -84,10 +108,10 @@
 
 ## 📦 설치 · 업데이트 방법
 
-1. GitHub Release [`v1.2.4`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.4)에서 `work-calendar-debug-v1.2.4.apk`를 내려받아 설치합니다.
+1. GitHub Release [`v1.2.5`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.5)에서 `work-calendar-debug-v1.2.5.apk`를 내려받아 설치합니다.
 2. 앱을 연 뒤 **⚙ 설정 · 연동 → 🔄 앱 업데이트 확인**을 누르면 다음 업데이트부터 앱 안에서 바로 내려받아 설치할 수 있습니다.
 3. 처음 '알 수 없는 앱 설치' 권한을 물으면 **설정 열기 → 이 앱 허용** 후 앱으로 돌아오면 설치 창이 자동으로 뜹니다.
-4. 기존 `v1.2.3` 사용자는 같은 서명 키로 서명되어 있어 **삭제 없이 덮어쓰기 설치**가 되며, 저장된 일정 · 색상 · 표시 이름은 그대로 남습니다.
+4. 기존 `v1.2.4` 사용자는 같은 서명 키로 서명되어 있어 **삭제 없이 덮어쓰기 설치**가 되며, 저장된 일정 · 색상 · 표시 이름은 그대로 남습니다.
 5. 업데이트 후 엑셀(.xlsx) 가져오기와 동료 목록의 `(나)` 표시를 그대로 쓰려면 **⚙ 설정 · 연동 → 내 이름**에 본인 이름을 한 번 저장해 주세요.
 
 ---
@@ -117,7 +141,7 @@ app/src/main/
 ├── java/com/taehyeon/workcalendar/
 │   ├── MainActivity.kt               # 메인 화면 · 바텀시트 · 설정/업데이트 UI
 │   ├── AppUpdater.kt                 # v1.2.4 GitHub Releases 인앱 자동 업데이트
-│   ├── AppChangelog.kt               # v1.2.4 버전 · 업데이트 내역 (v1.2.4 ~ v1.0.0)
+│   ├── AppChangelog.kt               # v1.2.5 버전 · 업데이트 내역 (v1.2.5 ~ v1.0.0)
 │   ├── WorkCalendarLogic.kt          # 시간 · 업무 동료 · 연차 계산 로직
 │   ├── WorkDataRepository.kt         # 일정 저장소 (filesDir/schedule_user.json)
 │   ├── UserPrefs.kt                  # SharedPreferences 설정 (내 이름 · 색상 · 표시 이름 등)
@@ -128,15 +152,17 @@ app/src/main/
 │   ├── ExcelTaskImporter.kt          # .xlsx 가져오기 인터페이스
 │   ├── ScheduleJsonImporter.kt       # JSON 일정 가져오기
 │   ├── ScheduleModels.kt             # 모델 · 색상 팔레트
-│   ├── WidgetCalendarRenderer.kt     # 위젯 렌더러
-│   ├── WorkCalendarWidgetProvider.kt # 5×5 홈 화면 위젯
+│   ├── WidgetCalendarRenderer.kt     # 위젯 렌더러 (가로 폭 기준 비율 유지)
+│   ├── WidgetSizing.kt               # v1.2.5 위젯 리사이즈 크기 계산 (세로/가로 옵션 · 픽셀 상한)
+│   ├── WorkCalendarWidgetProvider.kt # 5×5 홈 화면 위젯 (리사이즈 · 새로고침 · 앱 수정 즉시 갱신)
 │   └── IkeaSign.kt                   # IKEA 간판 벡터 패스
 ├── res/xml/file_paths.xml            # FileProvider 경로 (cacheDir/updates/)
 ├── res/layout/ · res/drawable/ · res/values/ · res/mipmap-anydpi-v26/
 app/src/test/java/com/taehyeon/workcalendar/
 ├── WorkCalendarLogicTest.kt          # 연차 계산 로직 테스트
 ├── WorkStyleTest.kt                  # 색상 프리셋 · 표시 이름 테스트
-└── AppUpdaterTest.kt                 # v1.2.4 버전 비교 · 릴리즈 파싱 · 업데이트 내역 테스트
+├── AppUpdaterTest.kt                 # v1.2.4 버전 비교 · 릴리즈 파싱 · 업데이트 내역 테스트
+└── WidgetSizingTest.kt               # v1.2.5 위젯 리사이즈 크기 계산 테스트
 ```
 
 ---

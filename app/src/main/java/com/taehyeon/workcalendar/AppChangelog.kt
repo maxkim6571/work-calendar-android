@@ -9,7 +9,7 @@ data class ChangelogEntry(
 )
 
 /**
- * 앱에 내장된 버전 · 업데이트 내역 (v1.2.4).
+ * 앱에 내장된 버전 · 업데이트 내역 (v1.2.5).
  *  - 설정 · 연동 시트의 '📋 버전 · 업데이트 내역' 섹션에서 사용합니다.
  *  - 개인정보(실명 · 연락처 · 이메일)는 넣지 않습니다. 개발자 표기는 닉네임만 사용합니다.
  */
@@ -25,6 +25,17 @@ object AppChangelog {
     val buildDate: String get() = BuildConfig.BUILD_DATE
 
     val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.2.5",
+            date = "2026-12-30",
+            title = "위젯 크기 조절 시 글자 비율 1:1 유지",
+            items = listOf(
+                "🪟 위젯을 세로·가로로 늘려도 글자가 찌그러지지 않고 1:1 비율 유지 (동적 리사이즈 렌더링 · fitCenter)",
+                "🪟 세로로 길게 늘리면 달력 칸(행 높이)이 넓어지고 글자 크기 · 모서리 · 뱃지 · 테두리는 원래 비율 유지",
+                "🪟 위젯 크기 변경(onAppWidgetOptionsChanged) · 새로고침 · 앱 수정 시 실제 위젯 크기에 딱 맞는 선명한 비트맵으로 다시 그리기",
+                "🚀 GitHub 자동 Release 배포 적용"
+            )
+        ),
         ChangelogEntry(
             version = "1.2.4",
             date = "2026-12-30",

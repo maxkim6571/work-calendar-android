@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Log
 import android.widget.RemoteViews
@@ -15,6 +16,11 @@ import android.widget.RemoteViews
  * - WorkCalendarWidgetProvider가 Canvas로 그린 Bitmap을 ImageView에 넣어 표시합니다.
  * - 위젯 본체를 누르면 앱이 열리고, 오른쪽 위 ↻ 버튼을 누르면 새로고침합니다.
  * - 앱에서 일정을 수정하면 updateAllWidgets()로 즉시 갱신합니다.
+ *
+ * v1.2.5: 위젯을 늘리거나 줄일 때(onAppWidgetOptionsChanged 포함)마다
+ *  - 각 위젯 id의 현재 옵션에서 실제 dp 크기를 읽어
+ *  - 화면 방향(세로/가로)에 맞는 가로·세로 픽셀 비율 그대로 Bitmap을 다시 그립니다.
+ *  - ImageView 는 fitCenter 라서 비율이 어긋나도 글자가 찌그러지지 않습니다.
  */
 class WorkCalendarWidgetProvider : AppWidgetProvider() {
 
@@ -32,7 +38,8 @@ class WorkCalendarWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        updateWidget(context.applicationContext, appWidgetManager, appWidgetId)
+        // 방금 받은 새 옵션으로 즉시 그려 리사이즈 직후에도 딱 맞는 비율을 유지합니다.
+        updateWidget(context.applicationContext, appWidgetManager, appWidgetId, newOptions)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -86,21 +93,29 @@ class WorkCalendarWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        fun updateWidget(context: Context, mgr: AppWidgetManager, appWidgetId: Int) {
+        fun updateWidget(
+            context: Context,
+            mgr: AppWidgetManager,
+            appWidgetId: Int,
+            newOptions: Bundle? = null
+        ) {
             try {
                 val repo = WorkDataRepository.getInstance(context)
                 repo.ensureLoaded()
 
-                val options = mgr.getAppWidgetOptions(appWidgetId)
-                val rawW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-                val rawH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-                val minW = if (rawW > 80) rawW else 250
-                val minH = if (rawH > 80) rawH else 250
+                val options = newOptions ?: mgr.getAppWidgetOptions(appWidgetId)
+                val portrait = context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+                val sizeDp = WidgetSizing.resolveDp(
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0),
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0),
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0),
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0),
+                    portrait
+                )
                 val density = context.resources.displayMetrics.density
-                val wPx = (minW * density).toInt().coerceIn(320, 1200)
-                val hPx = (minH * density).toInt().coerceIn(320, 1200)
+                val sizePx = WidgetSizing.toPixels(sizeDp.width, sizeDp.height, density)
 
-                val bitmap = WidgetCalendarRenderer.render(context, repo, wPx, hPx)
+                val bitmap = WidgetCalendarRenderer.render(context, repo, sizePx.width, sizePx.height)
                 val views = RemoteViews(context.packageName, R.layout.widget_work_calendar)
                 views.setImageViewBitmap(R.id.widget_calendar_image, bitmap)
 

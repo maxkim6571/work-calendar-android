@@ -13,14 +13,20 @@ import java.time.LocalDate
  * 홈 화면 위젯용 달력 Bitmap 렌더러.
  * 7열 × 6주 한 화면 달력 + 연한 색 블록 + 두 줄 시간 + 빨간 공휴일 + 오늘 강조를
  * RemoteViews 제약 없이 Canvas로 선명하게 그립니다.
+ *
+ * v1.2.5: 위젯을 세로·가로로 리사이즈해도 글자가 찌그러지지 않도록
+ *  - Bitmap은 실제 위젯 픽셀 크기(가로·세로 비율 그대로)로 만들고(ImageView는 fitCenter),
+ *  - 헤더 · 요일 행 · 글자 크기 · 모서리 반경 · 뱃지 · 테두리는 모두 '가로 폭' 기준으로 계산합니다.
+ *  → 세로로 길게 늘리면 달력 칸(행 높이)만 넓어지고 글자 모양은 1:1 원래 비율을 유지합니다.
  */
 object WidgetCalendarRenderer {
 
     fun render(context: Context, repo: WorkDataRepository, widthPx: Int, heightPx: Int): Bitmap {
         // v1.2.3: 앱에서 바꾼 구분 색상·표시 이름을 위젯에도 반영합니다.
         WorkStyle.load(UserPrefs.get(context))
-        val w = widthPx.coerceIn(300, 1200)
-        val h = heightPx.coerceIn(300, 1200)
+        // 상한은 WidgetSizing 에서 이미 적용했고, 여기서는 최소한의 방어만 합니다.
+        val w = widthPx.coerceIn(1, WidgetSizing.MAX_WIDTH_PX)
+        val h = heightPx.coerceIn(1, WidgetSizing.MAX_HEIGHT_PX)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val density = context.resources.displayMetrics.density
@@ -51,8 +57,10 @@ object WidgetCalendarRenderer {
         canvas.drawRoundRect(cardStroke, cardRadius, cardRadius, paint)
 
         // 상단: 월 제목 + 오늘 요약(오른쪽은 ↻ 버튼 자리로 비워 둠)
-        val headerH = maxOf(hf * 0.085f, density * 30f)
-        val titleSize = minOf(wf * 0.052f, density * 19f)
+        // v1.2.5: 헤더·요일 행 높이는 '가로 폭' 기준 → 세로로 길게 늘려도 헤더가 커지지 않고
+        //         늘어난 높이는 달력 행(셀 공간)으로 전부 들어갑니다.
+        val headerH = maxOf(wf * 0.095f, density * 28f)
+        val titleSize = minOf(wf * 0.052f, density * 20f)
         textPaint.typeface = bold
         textPaint.color = WcColors.NAVY
         textPaint.textSize = titleSize
@@ -72,7 +80,7 @@ object WidgetCalendarRenderer {
 
         // 요일 행
         val weekdayTop = pad + headerH
-        val weekdayH = hf * 0.05f
+        val weekdayH = wf * 0.056f
         val colW = (wf - pad * 2) / 7f
         textPaint.typeface = bold
         val dowSize = minOf(wf * 0.034f, density * 13f)
@@ -87,7 +95,7 @@ object WidgetCalendarRenderer {
             drawCenteredY(canvas, label, pad + colW * c + colW / 2f, weekdayTop + weekdayH / 2f, textPaint, true)
         }
 
-        // 6주 격자
+        // 6주 격자 — 남는 세로 공간은 전부 행 높이로
         val gridTop = weekdayTop + weekdayH
         val gridH = hf - gridTop - pad
         val rowH = gridH / 6f
@@ -132,7 +140,8 @@ object WidgetCalendarRenderer {
             }
 
             val cellPad = colW * 0.065f
-            val dateRowH = rowH * 0.22f
+            // 날짜 줄 높이도 가로 폭 기준 상한을 두어, 세로로 긴 칸에서 날짜가 아래로 떠내려가지 않게 합니다.
+            val dateRowH = minOf(rowH * 0.22f, colW * 0.36f)
             val dow = WorkCalendarLogic.dowIndex(d)
             val numColor = when {
                 holiday != null || dow == 0 -> WcColors.SUN
@@ -168,7 +177,7 @@ object WidgetCalendarRenderer {
 
             var cursorY = top + cellPad + dateRowH
             if (!holiday.isNullOrBlank()) {
-                val holH = rowH * 0.15f
+                val holH = minOf(rowH * 0.15f, colW * 0.22f)
                 val holSize = minOf(colW * 0.18f, holH * 0.85f)
                 textPaint.typeface = bold
                 textPaint.color = withAlpha(WcColors.SUN, alpha)
@@ -199,21 +208,53 @@ object WidgetCalendarRenderer {
                 val hasTime = isWork && parts.size >= 2 && dayInfo.time != "하루종일"
                 val isLeave = dayInfo.type == "연차" || dayInfo.type == "병가"
                 if (hasTime) {
+                    // v1.2.5: 글자 크기는 가로 폭(colW)·블록 높이 중 작은 쪽 기준 → 세로로 긴 칸에서도 글자는 그대로,
+                    //         블록 안에서 세 줄(구분 · 시작 · 종료)을 가운데 정렬해 균형 있게 배치합니다.
                     val endStr = "~" + parts[1]
-                    val labelSize = minOf(colW * 0.22f, availH * 0.32f)
-                    textPaint.textSize = fitText(typeLabel, textPaint, innerW, labelSize, density * 4.5f)
-                    drawCenteredY(canvas, typeLabel, block.centerX(), block.top + availH * 0.30f, textPaint, true)
-                    val timeSize = minOf(colW * 0.20f, availH * 0.24f)
-                    textPaint.textSize = fitText(endStr, textPaint, innerW, timeSize, density * 4f)
-                    drawCenteredY(canvas, parts[0], block.centerX(), block.top + availH * 0.60f, textPaint, true)
-                    drawCenteredY(canvas, endStr, block.centerX(), block.top + availH * 0.86f, textPaint, true)
+                    val labelStart = minOf(colW * 0.22f, availH * 0.30f)
+                    val timeStart = minOf(colW * 0.20f, availH * 0.22f)
+                    var labelSize = fitText(typeLabel, textPaint, innerW, labelStart, density * 4.5f)
+                    var startSize = fitText(parts[0], textPaint, innerW, timeStart, density * 4f)
+                    var endSize = fitText(endStr, textPaint, innerW, timeStart, density * 4f)
+                    var spacing = maxOf(density * 0.8f, availH * 0.06f)
+                    var total = labelSize + startSize + endSize + spacing * 2f
+                    if (total > availH) {
+                        val k = availH / total
+                        labelSize = maxOf(density * 4.5f, labelSize * k)
+                        startSize = maxOf(density * 4f, startSize * k)
+                        endSize = maxOf(density * 4f, endSize * k)
+                        spacing = maxOf(density * 0.4f, spacing * k)
+                        total = labelSize + startSize + endSize + spacing * 2f
+                    }
+                    var y = block.centerY() - total / 2f
+                    textPaint.textSize = labelSize
+                    drawCenteredY(canvas, typeLabel, block.centerX(), y + labelSize / 2f, textPaint, true)
+                    y += labelSize + spacing
+                    textPaint.textSize = startSize
+                    drawCenteredY(canvas, parts[0], block.centerX(), y + startSize / 2f, textPaint, true)
+                    y += startSize + spacing
+                    textPaint.textSize = endSize
+                    drawCenteredY(canvas, endStr, block.centerX(), y + endSize / 2f, textPaint, true)
                 } else if (isLeave) {
-                    val labelSize = minOf(colW * 0.20f, availH * 0.44f)
-                    textPaint.textSize = fitText(typeLabel, textPaint, innerW, labelSize, density * 4.5f)
-                    drawCenteredY(canvas, typeLabel, block.centerX(), block.top + availH * 0.35f, textPaint, true)
-                    val subSize = minOf(colW * 0.16f, availH * 0.26f)
-                    textPaint.textSize = fitText("하루종일", textPaint, innerW, subSize, density * 4f)
-                    drawCenteredY(canvas, "하루종일", block.centerX(), block.top + availH * 0.72f, textPaint, true)
+                    val labelStart = minOf(colW * 0.20f, availH * 0.40f)
+                    val subStart = minOf(colW * 0.16f, availH * 0.26f)
+                    var labelSize = fitText(typeLabel, textPaint, innerW, labelStart, density * 4.5f)
+                    var subSize = fitText("하루종일", textPaint, innerW, subStart, density * 4f)
+                    var spacing = maxOf(density * 0.8f, availH * 0.08f)
+                    var total = labelSize + subSize + spacing
+                    if (total > availH) {
+                        val k = availH / total
+                        labelSize = maxOf(density * 4.5f, labelSize * k)
+                        subSize = maxOf(density * 4f, subSize * k)
+                        spacing = maxOf(density * 0.4f, spacing * k)
+                        total = labelSize + subSize + spacing
+                    }
+                    var y = block.centerY() - total / 2f
+                    textPaint.textSize = labelSize
+                    drawCenteredY(canvas, typeLabel, block.centerX(), y + labelSize / 2f, textPaint, true)
+                    y += labelSize + spacing
+                    textPaint.textSize = subSize
+                    drawCenteredY(canvas, "하루종일", block.centerX(), y + subSize / 2f, textPaint, true)
                 } else {
                     val labelSize = minOf(colW * 0.21f, availH * 0.48f)
                     textPaint.textSize = fitText(typeLabel, textPaint, innerW, labelSize, density * 4.5f)
