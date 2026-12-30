@@ -52,6 +52,21 @@ class UserPrefs private constructor(context: Context) {
             prefs.edit().putString(KEY_LAST_SYNC_NOTE, value).apply()
         }
 
+    // ── v1.2.7 달력 배경 설정 ──
+    /** "ikea"(기본 IKEA 워터마크) / "none"(순백) / "photo"(내 사진) */
+    var bgMode: String
+        get() = BackgroundSettings.normalizeMode(prefs.getString(KEY_BG_MODE, BackgroundSettings.MODE_IKEA))
+        set(value) {
+            prefs.edit().putString(KEY_BG_MODE, BackgroundSettings.normalizeMode(value)).apply()
+        }
+
+    /** 투명도(정수 %, 5~40). 기본 10, 내 사진 선택 시 15. */
+    var bgOpacity: Int
+        get() = BackgroundSettings.clampOpacity(prefs.getInt(KEY_BG_OPACITY, BackgroundSettings.DEFAULT_OPACITY))
+        set(value) {
+            prefs.edit().putInt(KEY_BG_OPACITY, BackgroundSettings.clampOpacity(value)).apply()
+        }
+
     fun calendarIds(): Set<Long> {
         val raw = prefs.getStringSet(KEY_CALENDAR_IDS, emptySet()) ?: emptySet()
         return raw.mapNotNull { it.toLongOrNull() }.toSet()
@@ -111,6 +126,8 @@ class UserPrefs private constructor(context: Context) {
         private const val KEY_LAST_SYNC = "lastCalendarSync"
         private const val KEY_LAST_SYNC_NOTE = "lastCalendarSyncNote"
         private const val KEY_LAST_EXCEL_URL = "lastExcelUrl"
+        private const val KEY_BG_MODE = "bgMode"
+        private const val KEY_BG_OPACITY = "bgOpacity"
         private const val KEY_CUSTOM_COLOR_PREFIX = "customColor_"
         private const val KEY_CUSTOM_LABEL_PREFIX = "customLabel_"
         const val MAX_LABEL_LENGTH = 12

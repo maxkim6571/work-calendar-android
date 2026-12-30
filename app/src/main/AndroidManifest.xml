@@ -95,6 +95,34 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/work_calendar_widget_info" />
         </receiver>
+
+        <!-- v1.2.7 위젯 2: 근무 달력 · 오늘 태스크 -->
+        <receiver
+            android:name=".TodayTaskWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_today_task_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.taehyeon.workcalendar.action.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_task_info" />
+        </receiver>
+
+        <!-- v1.2.7 위젯 3: 근무 달력 · 연차·병가 -->
+        <receiver
+            android:name=".LeaveWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_leave_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.taehyeon.workcalendar.action.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_leave_info" />
+        </receiver>
     </application>
 
 </manifest>

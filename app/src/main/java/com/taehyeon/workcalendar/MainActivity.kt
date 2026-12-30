@@ -4,12 +4,15 @@ import android.Manifest
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.Editable
@@ -34,6 +37,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -70,6 +74,10 @@ class MainActivity : AppCompatActivity() {
     private var settingsChangelogExpanded = false
     private var updateCheckInProgress = false
     private var pendingInstallApk: File? = null
+    // v1.2.7: 사용 방법 접힘(기본 접힘) · 피드백 작성 상태
+    private var helpExpanded = false
+    private var feedbackCategory: String = FeedbackHelper.CATEGORY_IDEA
+    private var feedbackDraft: String = ""
 
     private var touchDownX = 0f
     private var touchDownY = 0f
@@ -101,10 +109,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var refreshStatus: TextView
     private lateinit var upcomingCard: LinearLayout
     private lateinit var upcomingEmpty: TextView
+    private lateinit var helpToggle: LinearLayout
+    private lateinit var helpToggleText: TextView
+    private lateinit var helpText: TextView
+    private lateinit var todayMemoLine: TextView
 
     private val filePicker: ActivityResultLauncher<Array<String>> =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             handlePickedFile(uri)
+        }
+
+    // v1.2.7: 달력 배경 "내 사진 선택" — 갤러리에서 이미지를 골라 filesDir/calendar_bg.jpg 로 저장 (추가 권한 불필요)
+    private val bgPhotoPicker: ActivityResultLauncher<Array<String>> =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) onBackgroundPhotoPicked(uri)
         }
 
     private val calendarPermissionLauncher: ActivityResultLauncher<String> =
@@ -250,6 +268,10 @@ class MainActivity : AppCompatActivity() {
         refreshStatus = findViewById(R.id.refreshStatus)
         upcomingCard = findViewById(R.id.upcomingCard)
         upcomingEmpty = findViewById(R.id.upcomingEmpty)
+        helpToggle = findViewById(R.id.helpToggle)
+        helpToggleText = findViewById(R.id.helpToggleText)
+        helpText = findViewById(R.id.helpText)
+        todayMemoLine = findViewById(R.id.todayMemoLine)
     }
 
     private fun setupListeners() {
@@ -264,6 +286,14 @@ class MainActivity : AppCompatActivity() {
         uploadBtn.setOnClickListener { showImportSheet() }
         settingsBtn.setOnClickListener { showSettingsSheet() }
         calendarGrid.onDateClick = { ds -> showDayDetail(ds) }
+        helpToggle.setOnClickListener { toggleHelp() }
+    }
+
+    /** v1.2.7: 사용 방법 기본 접힘 — 1줄 토글로 펼치기/접기 */
+    private fun toggleHelp() {
+        helpExpanded = !helpExpanded
+        helpText.visibility = if (helpExpanded) View.VISIBLE else View.GONE
+        helpToggleText.setText(if (helpExpanded) R.string.help_toggle_hide else R.string.help_toggle_show)
     }
 
     // ── 사용자 설정 헬퍼 ──
@@ -374,11 +404,21 @@ class MainActivity : AppCompatActivity() {
     private fun renderAll() {
         renderHeader()
         renderMonthHeader()
+        applyCalendarBackground()
         renderCalendar()
         renderBadges()
         renderLeaveSection()
         renderUpcoming()
         renderRefreshStatus()
+    }
+
+    /** v1.2.7: 저장된 달력 배경 설정(모드 · 투명도 · 내 사진)을 달력 격자에 반영합니다. */
+    private fun applyCalendarBackground() {
+        if (!::calendarGrid.isInitialized) return
+        val p = prefs()
+        val mode = p.bgMode
+        val photo = if (mode == BackgroundSettings.MODE_PHOTO) CalendarBackgrounds.loadPhoto(this) else null
+        calendarGrid.setBackgroundConfig(mode, p.bgOpacity, photo)
     }
 
     private fun renderHeader() {
@@ -452,6 +492,15 @@ class MainActivity : AppCompatActivity() {
             nextWorkLine.visibility = View.VISIBLE
         } else {
             nextWorkLine.visibility = View.GONE
+        }
+
+        // v1.2.7: 오늘 메모가 있으면 1줄 요약으로 표시
+        val memoLine = MemoJson.oneLine(day?.memo)
+        if (memoLine != null) {
+            todayMemoLine.text = "📝 $memoLine"
+            todayMemoLine.visibility = View.VISIBLE
+        } else {
+            todayMemoLine.visibility = View.GONE
         }
     }
 
@@ -597,7 +646,22 @@ class MainActivity : AppCompatActivity() {
             badge.isSingleLine = true
             row.addView(badge, lpWrap())
 
-            upcomingCard.addView(row)
+            // v1.2.7: 다가오는 근무 카드에 메모가 있으면 아래에 1줄 요약을 붙입니다.
+            val memoLine = MemoJson.oneLine(d.memo)
+            if (memoLine != null) {
+                val itemCol = LinearLayout(this)
+                itemCol.orientation = LinearLayout.VERTICAL
+                itemCol.layoutParams = lpMatch()
+                itemCol.addView(row, lpMatch())
+                val memoTv = makeText("📝 $memoLine", 12.5f, 0xFFB45309.toInt(), true)
+                memoTv.maxLines = 1
+                memoTv.ellipsize = android.text.TextUtils.TruncateAt.END
+                memoTv.setPadding(dp(2), 0, 0, dp(12))
+                itemCol.addView(memoTv, lpMatch().apply { topMargin = dp(4) })
+                upcomingCard.addView(itemCol)
+            } else {
+                upcomingCard.addView(row)
+            }
             if (index < upcoming.size - 1) {
                 val divider = View(this)
                 divider.setBackgroundColor(WcColors.BORDER)
@@ -849,25 +913,29 @@ class MainActivity : AppCompatActivity() {
         quickCol.layoutParams = lpMatch().apply { topMargin = dp(12) }
         root.addView(quickCol)
 
-        // 3단 탭
+        // 3단 탭 + v1.2.7 메모 탭(4번째)
         val taskCount = day?.tasks?.size ?: 0
         val mateCount = day?.coworkers?.size ?: 0
+        val hasMemo = !day?.memo.isNullOrBlank()
         val tabsContainer = LinearLayout(this)
         tabsContainer.orientation = LinearLayout.HORIZONTAL
         tabsContainer.background = bgRounded(WcColors.PANEL, 16f)
-        tabsContainer.setPadding(dp(4), dp(4), dp(4), dp(4))
+        tabsContainer.setPadding(dp(3), dp(3), dp(3), dp(3))
         tabsContainer.layoutParams = lpMatch().apply { topMargin = dp(14) }
         val tabDefs = listOf(
             "tasks" to ("시간대별 업무" + if (taskCount > 0) " $taskCount" else ""),
             "coworkers" to ("같이 근무" + if (mateCount > 0) " $mateCount" else ""),
-            "edit" to "구분·시간 수정"
+            "edit" to "구분·시간 수정",
+            "memo" to (if (hasMemo) "메모 ✓" else "메모")
         )
         for ((key, label) in tabDefs) {
             val active = key == tab
-            val tb = makeText(label, 13f, if (active) Color.WHITE else WcColors.DIM, true)
+            val tb = makeText(label, 12f, if (active) Color.WHITE else WcColors.DIM, true)
             tb.gravity = Gravity.CENTER
             tb.isSingleLine = true
-            tb.setPadding(dp(2), dp(10), dp(2), dp(10))
+            tb.maxLines = 1
+            tb.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+            tb.setPadding(dp(1), dp(10), dp(1), dp(10))
             if (active) tb.background = bgRounded(WcColors.NAVY, 12f)
             tb.setOnClickListener {
                 if (key != tab) {
@@ -885,8 +953,74 @@ class MainActivity : AppCompatActivity() {
         when (tab) {
             "coworkers" -> buildCoworkersTab(body, ds, day)
             "edit" -> buildEditTab(body, dialog, root, ds, day, pendingKind)
+            "memo" -> buildMemoTab(body, dialog, root, ds, day)
             else -> buildTasksTab(body, ds, day)
         }
+    }
+
+    // ── v1.2.7 탭 4: 날짜별 메모장 (당일 이슈 · 특이사항 · 인수인계) ──
+
+    private fun buildMemoTab(body: LinearLayout, dialog: BottomSheetDialog, root: LinearLayout, ds: String, day: DayInfo?) {
+        body.addView(
+            makeText("날짜 메모", 15f, WcColors.TEXT, true)
+        )
+        body.addView(
+            makeText(
+                "당일 이슈 · 인수인계 · 특이사항을 적어 두세요. 메모가 있는 날은 달력 칸 왼쪽 아래 주황 점과 오늘·다가오는 근무 카드, 위젯에 1줄 요약으로 표시돼요.",
+                12.5f, WcColors.DIM, false
+            ).apply { setLineSpacing(0f, 1.3f) },
+            lpMatch().apply { topMargin = dp(4) }
+        )
+
+        val input = EditText(this)
+        input.hint = "예: 당일 이슈, 인수인계, 특이사항 입력…"
+        input.setText(day?.memo.orEmpty())
+        input.textSize = 15f
+        input.minLines = 4
+        input.maxLines = 8
+        input.gravity = Gravity.TOP or Gravity.START
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        input.setTextColor(WcColors.TEXT)
+        input.setHintTextColor(WcColors.DIM)
+        input.background = bgRounded(WcColors.PANEL, 16f, WcColors.BORDER, 1f)
+        input.setPadding(dp(12), dp(12), dp(12), dp(12))
+        body.addView(input, lpMatch().apply { topMargin = dp(10) })
+
+        val btnRow = LinearLayout(this)
+        btnRow.orientation = LinearLayout.HORIZONTAL
+        btnRow.gravity = Gravity.CENTER_VERTICAL
+        btnRow.layoutParams = lpMatch().apply { topMargin = dp(12) }
+
+        val saveBtn = makeActionButton("저장", Color.WHITE, WcColors.NAVY) {
+            saveMemo(ds, input.text.toString())
+            toast(if (input.text.toString().trim().isEmpty()) "메모를 지웠어요." else "메모를 저장했어요.")
+            renderDayDetailContent(dialog, root, ds, "memo", null)
+        }
+        btnRow.addView(saveBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val clearBtn = makeActionButton("지우기", WcColors.SUN, WcColors.WHITE, WcColors.SUN) {
+            input.setText("")
+            saveMemo(ds, "")
+            toast("메모를 지웠어요.")
+            renderDayDetailContent(dialog, root, ds, "memo", null)
+        }
+        val clearLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        clearLp.marginStart = dp(8)
+        btnRow.addView(clearBtn, clearLp)
+        body.addView(btnRow)
+    }
+
+    /** v1.2.7: 날짜 메모를 저장(빈 값이면 삭제)하고 화면·위젯을 즉시 갱신합니다. */
+    private fun saveMemo(ds: String, raw: String) {
+        val text = raw.trim()
+        val existing = repo.getDay(ds)
+        if (existing == null) {
+            if (text.isNotEmpty()) repo.upsertDay(ds, DayInfo(memo = text))
+        } else {
+            repo.upsertDay(ds, existing.copy(memo = text.ifEmpty { null }))
+        }
+        renderAll()
+        updateWidgets()
     }
 
     private fun applySpecialDirect(ds: String, day: DayInfo, dialog: BottomSheetDialog) {
@@ -3006,6 +3140,14 @@ class MainActivity : AppCompatActivity() {
                 root.addView(buildChangelogCard(entry), lpMatch().apply { topMargin = dp(8) })
             }
         }
+        // v1.2.7: 정보 · 업데이트 내역 안에서도 피드백 · 개선 건의를 보낼 수 있어요.
+        root.addView(
+            makeActionButton("💬 피드백 · 개선 건의", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) { showFeedbackSheet() },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+
+        // ── v1.2.7 달력 배경 ──
+        addBackgroundSection(root)
 
         // ── 구글 캘린더 연동 ──
         root.addView(makeSectionTitle("구글 캘린더 연동"))
@@ -3204,6 +3346,280 @@ class MainActivity : AppCompatActivity() {
         saveNameLp.marginStart = dp(8)
         nameRow.addView(saveNameBtn, saveNameLp)
         root.addView(nameRow, lpMatch().apply { topMargin = dp(8) })
+
+        // ── v1.2.7 피드백 · 개선 건의 ──
+        root.addView(makeSectionTitle("💬 피드백 · 개선 건의"))
+        root.addView(
+            makePanelText(
+                "불편한 점이나 추가됐으면 하는 기능을 자유롭게 보내 주세요. GitHub 계정이 있으면 GitHub Issues로, 없으면 카톡용 복사로 맥스님께 보낼 수 있어요.",
+                dp(8)
+            )
+        )
+        root.addView(
+            makeActionButton("💬 피드백 · 개선 건의 보내기", Color.WHITE, WcColors.NAVY) { showFeedbackSheet() },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+    }
+
+    // ── v1.2.7 달력 배경 (IKEA 워터마크 · 없음 · 내 사진 + 투명도 5~40%) ──
+
+    private fun addBackgroundSection(root: LinearLayout) {
+        root.addView(makeSectionTitle("🖼 달력 배경"))
+        val p = prefs()
+        val mode = p.bgMode
+        val photoExists = CalendarBackgrounds.hasPhoto(this)
+
+        val chipRow = LinearLayout(this)
+        chipRow.orientation = LinearLayout.HORIZONTAL
+        chipRow.layoutParams = lpMatch().apply { topMargin = dp(8) }
+
+        fun addChip(label: String, active: Boolean, onClick: () -> Unit) {
+            val c = makeText(label, 12.5f, if (active) Color.WHITE else WcColors.TEXT, true)
+            c.gravity = Gravity.CENTER
+            c.isSingleLine = true
+            c.maxLines = 1
+            c.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+            c.setPadding(dp(2), dp(10), dp(2), dp(10))
+            c.background = if (active) bgRounded(WcColors.NAVY, 12f) else bgRounded(WcColors.PANEL, 12f, WcColors.BORDER, 1f)
+            c.setOnClickListener { onClick() }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (chipRow.childCount > 0) lp.marginStart = dp(6)
+            chipRow.addView(c, lp)
+        }
+        addChip("IKEA 워터마크", mode == BackgroundSettings.MODE_IKEA) {
+            p.bgMode = BackgroundSettings.MODE_IKEA
+            applyCalendarBackground()
+            updateWidgets()
+            rerenderSettings()
+            toast("달력 배경을 IKEA 워터마크로 바꿨어요.")
+        }
+        addChip("없음 (순백)", mode == BackgroundSettings.MODE_NONE) {
+            p.bgMode = BackgroundSettings.MODE_NONE
+            applyCalendarBackground()
+            updateWidgets()
+            rerenderSettings()
+            toast("달력 배경을 순백으로 바꿨어요.")
+        }
+        addChip(if (photoExists) "내 사진 변경" else "내 사진 선택", mode == BackgroundSettings.MODE_PHOTO) {
+            try {
+                bgPhotoPicker.launch(arrayOf("image/*"))
+            } catch (e: Exception) {
+                toast("갤러리를 열 수 없어요.")
+            }
+        }
+        root.addView(chipRow)
+
+        if (photoExists) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.layoutParams = lpMatch().apply { topMargin = dp(8) }
+            val st = makeText(
+                if (mode == BackgroundSettings.MODE_PHOTO) "내 사진 사용 중" else "저장된 내 사진 있음",
+                13f, WcColors.DIM, true
+            )
+            row.addView(st, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val del = makeText("사진 삭제", 12.5f, WcColors.SUN, true)
+            del.gravity = Gravity.CENTER
+            del.setPadding(dp(12), dp(6), dp(12), dp(6))
+            del.background = bgRounded(WcColors.WHITE, 999f, WcColors.SUN, 1f)
+            del.setOnClickListener {
+                CalendarBackgrounds.deletePhoto(this)
+                prefs().bgMode = BackgroundSettings.MODE_IKEA
+                prefs().bgOpacity = BackgroundSettings.DEFAULT_OPACITY
+                applyCalendarBackground()
+                updateWidgets()
+                rerenderSettings()
+                toast("내 사진을 삭제하고 IKEA 워터마크로 되돌렸어요.")
+            }
+            row.addView(del, lpWrap())
+            root.addView(row)
+        }
+
+        val opRow = LinearLayout(this)
+        opRow.orientation = LinearLayout.HORIZONTAL
+        opRow.gravity = Gravity.CENTER_VERTICAL
+        opRow.layoutParams = lpMatch().apply { topMargin = dp(10) }
+        opRow.addView(
+            makeText("투명도", 13.5f, WcColors.DIM, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val opVal = makeText("${p.bgOpacity}%", 13.5f, WcColors.NAVY, true)
+        opRow.addView(opVal, lpWrap())
+        root.addView(opRow)
+
+        val seek = SeekBar(this)
+        seek.max = BackgroundSettings.MAX_OPACITY - BackgroundSettings.MIN_OPACITY
+        seek.progress = p.bgOpacity - BackgroundSettings.MIN_OPACITY
+        seek.progressTintList = ColorStateList.valueOf(WcColors.NAVY)
+        seek.thumbTintList = ColorStateList.valueOf(WcColors.NAVY)
+        seek.layoutParams = lpMatch().apply { topMargin = dp(2) }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val v = BackgroundSettings.clampOpacity(progress + BackgroundSettings.MIN_OPACITY)
+                opVal.text = "$v%"
+                if (fromUser) {
+                    prefs().bgOpacity = v
+                    applyCalendarBackground()
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                updateWidgets()
+            }
+        })
+        root.addView(seek)
+        root.addView(
+            makeText(
+                "달력 배경 뒤에 비치는 무늬·사진의 진하기예요 (5% ~ 40%). 글자 가독성을 위해 40%를 넘지 않아요. 바꾸면 위젯 3종에도 바로 반영돼요.",
+                11.5f, WcColors.DIM, false
+            ).apply { setLineSpacing(0f, 1.3f) },
+            lpMatch().apply { topMargin = dp(2) }
+        )
+    }
+
+    private fun rerenderSettings() {
+        val d = settingsDialogRef
+        val r = settingsRootRef
+        if (d != null && r != null && d.isShowing) renderSettingsContent(d, r)
+    }
+
+    private fun onBackgroundPhotoPicked(uri: Uri) {
+        if (CalendarBackgrounds.savePhotoFromUri(this, uri)) {
+            prefs().bgMode = BackgroundSettings.MODE_PHOTO
+            prefs().bgOpacity = BackgroundSettings.PHOTO_DEFAULT_OPACITY
+            applyCalendarBackground()
+            updateWidgets()
+            toast("달력 배경 사진을 저장했어요. (투명도 ${BackgroundSettings.PHOTO_DEFAULT_OPACITY}%)")
+        } else {
+            toast("사진을 불러오지 못했어요. 다른 사진으로 다시 시도해 주세요.")
+        }
+        rerenderSettings()
+    }
+
+    // ── v1.2.7 피드백 · 개선 건의 (무료 · 무서버 · GitHub Issues + 카톡용 복사) ──
+
+    private fun deviceInfoText(): String = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+
+    private fun showFeedbackSheet() {
+        val (dialog, root) = newSheet(false)
+        renderFeedbackContent(dialog, root)
+        dialog.show()
+    }
+
+    private fun renderFeedbackContent(dialog: BottomSheetDialog, root: LinearLayout) {
+        root.removeAllViews()
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.addView(
+            makeText("💬 피드백 · 개선 건의", 20f, WcColors.TEXT, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val close = makeText("✕", 18f, WcColors.TEXT, true)
+        close.gravity = Gravity.CENTER
+        close.background = bgRounded(WcColors.PANEL, 999f)
+        close.setOnClickListener { dialog.dismiss() }
+        head.addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(head, lpMatch())
+
+        root.addView(
+            makePanelText(
+                "불편한 점이나 추가됐으면 하는 기능을 자유롭게 적어 주세요!\nGitHub 계정이 있으면 「GitHub로 보내기」로 Issues를 바로 열 수 있고, 없으면 「카톡용 복사」로 맥스님께 붙여넣어 보내면 돼요.",
+                dp(10)
+            )
+        )
+
+        val chipRow = LinearLayout(this)
+        chipRow.orientation = LinearLayout.HORIZONTAL
+        chipRow.layoutParams = lpMatch().apply { topMargin = dp(12) }
+        for (cat in FeedbackHelper.CATEGORIES) {
+            val active = cat == feedbackCategory
+            val c = makeText(cat, 13f, if (active) Color.WHITE else WcColors.TEXT, true)
+            c.gravity = Gravity.CENTER
+            c.isSingleLine = true
+            c.setPadding(dp(4), dp(10), dp(4), dp(10))
+            c.background = if (active) bgRounded(WcColors.NAVY, 12f) else bgRounded(WcColors.PANEL, 12f, WcColors.BORDER, 1f)
+            c.setOnClickListener {
+                feedbackDraft = inputRef?.text?.toString().orEmpty()
+                feedbackCategory = cat
+                renderFeedbackContent(dialog, root)
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (chipRow.childCount > 0) lp.marginStart = dp(6)
+            chipRow.addView(c, lp)
+        }
+        root.addView(chipRow)
+
+        val input = EditText(this)
+        inputRef = input
+        input.hint = "불편한 점이나 추가됐으면 하는 기능을 자유롭게 적어 주세요!"
+        input.setText(feedbackDraft)
+        input.textSize = 15f
+        input.minLines = 4
+        input.maxLines = 8
+        input.gravity = Gravity.TOP or Gravity.START
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        input.setTextColor(WcColors.TEXT)
+        input.setHintTextColor(WcColors.DIM)
+        input.background = bgRounded(WcColors.PANEL, 16f, WcColors.BORDER, 1f)
+        input.setPadding(dp(12), dp(12), dp(12), dp(12))
+        root.addView(input, lpMatch().apply { topMargin = dp(10) })
+
+        root.addView(
+            makeText(
+                "앱 버전(v${BuildConfig.VERSION_NAME})과 기기/OS(${deviceInfoText()})만 자동으로 함께 적혀요. 개인 일정 · 동료 이름 · 메모 내용은 절대 첨부되지 않아요.",
+                11.5f, WcColors.DIM, false
+            ).apply { setLineSpacing(0f, 1.3f) },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+
+        root.addView(
+            makeActionButton("GitHub로 보내기", Color.WHITE, WcColors.NAVY) {
+                feedbackDraft = input.text.toString()
+                val payload = FeedbackHelper.build(feedbackCategory, feedbackDraft, "v${BuildConfig.VERSION_NAME}", deviceInfoText())
+                if (payload == null) {
+                    toast("내용을 먼저 입력해 주세요.")
+                } else {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(payload.gitHubUrl)))
+                        dialog.dismiss()
+                    } catch (e: Exception) {
+                        copyToClipboard(payload.clipboardText)
+                        toast("브라우저를 열 수 없어 카톡용 문구로 복사했어요.")
+                    }
+                }
+            },
+            lpMatch().apply { topMargin = dp(12) }
+        )
+
+        root.addView(
+            makeActionButton("카톡용 복사", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+                feedbackDraft = input.text.toString()
+                val payload = FeedbackHelper.build(feedbackCategory, feedbackDraft, "v${BuildConfig.VERSION_NAME}", deviceInfoText())
+                if (payload == null) {
+                    toast("내용을 먼저 입력해 주세요.")
+                } else {
+                    copyToClipboard(payload.clipboardText)
+                    toast("복사했어요! 맥스님께 카톡으로 붙여넣어 보내 주세요.")
+                    dialog.dismiss()
+                }
+            },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+    }
+
+    private var inputRef: EditText? = null
+
+    private fun copyToClipboard(text: String) {
+        try {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("근무 달력 피드백", text))
+        } catch (e: Exception) {
+            toast("복사하지 못했어요.")
+        }
     }
 
     // ── v1.2.4 버전 · 업데이트 내역 / 인앱 자동 업데이트 ──

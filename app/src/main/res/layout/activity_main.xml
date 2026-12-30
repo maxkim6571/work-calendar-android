@@ -94,6 +94,20 @@
                 android:textColor="@color/dim"
                 android:textSize="14sp"
                 android:textStyle="bold" />
+
+            <!-- v1.2.7: 오늘 메모 1줄 요약 -->
+            <TextView
+                android:id="@+id/todayMemoLine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#B45309"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
         </LinearLayout>
 
         <View
@@ -363,17 +377,46 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- v1.2.7: 사용 방법 — 기본 접힘 1줄 토글 -->
+        <LinearLayout
+            android:id="@+id/helpToggle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_toggle_card"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:id="@+id/helpToggleText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:includeFontPadding="false"
+                android:text="@string/help_toggle_show"
+                android:textColor="@color/navy"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/helpText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="4dp"
             android:lineSpacingMultiplier="1.45"
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
             android:text="@string/help_text"
             android:textColor="@color/dim"
-            android:textSize="14sp" />
+            android:textSize="14sp"
+            android:visibility="gone" />
 
         <!-- 다가오는 근무 -->
         <TextView

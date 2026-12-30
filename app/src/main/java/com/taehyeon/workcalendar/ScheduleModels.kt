@@ -36,7 +36,9 @@ data class DayInfo(
     val leaveStart: String? = null,
     val leaveEnd: String? = null,
     /** v1.2.6: 연장근무 시간(시간 단위, 예: 2.0 = 2시간). 근무일 추가 근무나 단독 연장근무에 씁니다. */
-    val overtimeHours: Double? = null
+    val overtimeHours: Double? = null,
+    /** v1.2.7: 날짜별 메모(당일 이슈 · 특이사항 · 인수인계). null/빈 값이면 저장하지 않습니다. */
+    val memo: String? = null
 )
 
 /** 업무별 같이 하는 동료 (Muse의 kd 로직과 동일) */

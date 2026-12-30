@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import java.time.LocalDate
@@ -49,7 +50,17 @@ object WidgetCalendarRenderer {
         // 카드 배경
         paint.style = Paint.Style.FILL
         paint.color = Color.WHITE
-        canvas.drawRoundRect(RectF(0f, 0f, wf, hf), cardRadius, cardRadius, paint)
+        val cardRect = RectF(0f, 0f, wf, hf)
+        canvas.drawRoundRect(cardRect, cardRadius, cardRadius, paint)
+        // v1.2.7: 설정한 달력 배경(IKEA 워터마크 · 순백 · 내 사진 + 투명도 5~40%)을 월간 위젯에도 반영
+        val prefs = UserPrefs.get(context)
+        val bgMode = prefs.bgMode
+        val bgOpacity = prefs.bgOpacity
+        val bgPhoto = if (bgMode == BackgroundSettings.MODE_PHOTO) CalendarBackgrounds.loadPhoto(context) else null
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(cardRect, cardRadius, cardRadius, Path.Direction.CW) })
+        CalendarBackgrounds.drawBackdrop(canvas, cardRect, bgMode, bgOpacity, bgPhoto, paint, wf * 0.5f)
+        canvas.restore()
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = density * 1f
         paint.color = WcColors.BORDER
@@ -337,6 +348,14 @@ object WidgetCalendarRenderer {
                 paint.color = withAlpha(WcColors.NAVY, alpha)
                 val dotR = maxOf(density * 1.4f, colW * 0.045f)
                 canvas.drawCircle(right - cellPad * 0.9f, bottom - cellPad * 0.9f, dotR, paint)
+            }
+
+            // v1.2.7: 메모가 있는 날 표시 — 왼쪽 아래 작은 주황 점
+            if (dayInfo != null && !dayInfo.memo.isNullOrBlank()) {
+                paint.style = Paint.Style.FILL
+                paint.color = withAlpha(0xFFF59E0B.toInt(), alpha)
+                val memoR = maxOf(density * 1.3f, colW * 0.042f)
+                canvas.drawCircle(left + cellPad * 0.9f, bottom - cellPad * 0.9f, memoR, paint)
             }
         }
         return bmp

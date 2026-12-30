@@ -1,8 +1,8 @@
 # 📅 근무 달력 (Work Calendar) — Android 앱 + 홈 화면 위젯
 
-회사 근무 일정을 한눈에 보고, 시간대별 업무와 같이 근무하는 동료를 확인하는 **네이티브 Kotlin + XML 안드로이드 앱**과 **5×5 홈 화면 위젯**입니다.
+회사 근무 일정을 한눈에 보고, 시간대별 업무와 같이 근무하는 동료를 확인하는 **네이티브 Kotlin + XML 안드로이드 앱**과 **홈 화면 위젯 3종**입니다.
 
-- **현재 버전**: `v1.2.6` (versionCode 10)
+- **현재 버전**: `v1.2.7` (versionCode 11)
 - **업데이트 날짜**: `2026-12-30`
 - **개발자**: 맥스 (Max)
 - **이용 범위**: **비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)** — 자세한 내용은 [`LICENSE`](LICENSE) 참고
@@ -19,7 +19,10 @@
 - **근무 블록 8종**: `TPR근무` · `1층근무` · `백룸근무` · `연장근무` · `특근` · `OFF` · `연차` · `병가` (v1.2.6에서 `근무` 배지 자리를 `연장근무`로 교체 · 구글 캘린더 동기화의 내부 `근무`는 그대로 동작)
   - 구분별 **색상 40종 프리셋** — `파스텔 (24)` + `비비드 · 진한 색 (16)` (네이비 · 이케아 딥 블루 · 딥 에메랄드 · 와인 · 차콜 블랙 등)과 **기본색 복원**
   - 구분별 **표시 이름 변경**(8종 전체, 내부 타입 키는 그대로 유지)
-- **날짜를 누르면 3단 탭**: `시간대별 업무` 타임라인 · `같이 근무` 동료(그룹별 칩, `미팅`·`휴게` 제외) · `구분·시간 수정`(특근으로 바꾸기 · ↩ 되돌리기)
+- **날짜를 누르면 4단 탭**: `시간대별 업무` 타임라인 · `같이 근무` 동료(그룹별 칩, `미팅`·`휴게` 제외) · `구분·시간 수정`(특근으로 바꾸기 · ↩ 되돌리기) · **`메모`**(v1.2.7 — 당일 이슈 · 특이사항 · 인수인계 저장/지우기)
+- **날짜별 메모장 (v1.2.7)**: 메모가 있는 날은 달력 칸 왼쪽 아래 작은 주황 점, 오늘 근무 · 다가오는 근무 카드에 1줄 요약, `오늘 태스크` 위젯 하단에 1줄 표시. 구글 캘린더 동기화 · 엑셀 업로드에서도 메모를 **절대 덮어쓰지 않고 보존**
+- **달력 배경 직접 설정 (v1.2.7)**: `⚙ 설정 · 연동 → 🖼 달력 배경`에서 `IKEA 워터마크` · `없음 (순백)` · `내 사진 선택` + **투명도 5~40%** 슬라이더(실시간 반영, 위젯에도 적용). 내 사진은 최대 1280px로 축소·EXIF 회전 보정 후 `filesDir/calendar_bg.jpg`에 저장(추가 권한 불필요)
+- **사용 방법 기본 접힘 (v1.2.7)**: 화면 아래 긴 안내 문단은 기본으로 접혀 있고, 얇은 1줄 **`사용 방법 보기 ▾`** 토글을 누르면 펼쳐집니다(`사용 방법 접기 ▴`)
 - **연차 · 병가**: 첫 근무일 기준 자동 발생, 이케아코리아 공식 연차 규정(1년 미만 월차 최대 11일 · 1년차 연 20일 · 매 2년마다 +1일 · 최대 25일), 연차/병가 사용 내역
 - **시간단위 연차 (v1.2.6 · 1일 = 8시간)**: `1~8시간` 선택(`4시간 반차` · `8시간 전일`), 잔여는 `19일 4시간`처럼 정확하게 표시. **근무일 부분 연차**는 `17:30~20:30 → 3시간`처럼 시간대를 고르면 자동 계산되며 기존 근무는 그대로 유지
 - **연장근무 (v1.2.6)**: `0.5h ~ 4h` 선택 또는 직접 입력(근무일에 추가 기록 / 단독 `연장근무` 모두 가능), 하단 배지에 월 합계 시간 표시, 달력·위젯에 `+2h` 표시
@@ -30,9 +33,39 @@
   - **공유 시트 수신**(`ACTION_SEND` / `ACTION_VIEW`) — 쉐어포인트 · 카카오톡 · 내 파일에서 '근무 달력'으로 공유
   - **링크 붙여넣기 가져오기** — 공개 `.xlsx` · `.json` 링크, 구글 시트 링크 자동 변환
   - 가져오기는 날짜별 **안전 병합**: 앱에서 직접 수정한 날(`userEdited`)과 `특근` · `연차` · `병가`인 날의 구분 · 시간 · 원래 스케줄은 보존
-- **홈 화면 5×5 위젯**: 한 달 근무 달력을 홈 화면에 표시, ↻ 버튼으로 새로고침. **크기 조절 시 글자·모서리·뱃지·테두리는 1:1 비율 유지**(v1.2.5 — 동적 리사이즈 렌더링 · fitCenter), 세로로 늘리면 달력 칸(행 높이)만 넓어짐
+- **홈 화면 위젯 3종 (v1.2.7 · 크기 조절 시 1:1 비율 유지 · fitCenter + ↻ 새로고침)**:
+  1. **근무 달력 (월간)** — 한 달 근무 달력(기존 5×5 위젯)
+  2. **근무 달력 (오늘 태스크)** — 오늘 날짜 · 근무 구분/시간 배지 · 시간대별 내 업무 타임라인(현재 업무 IKEA 블루 강조) · 당일 메모 1줄
+  3. **근무 달력 (연차·병가)** — 연차 잔여(`19일 5시간` 등) · 병가 잔여 2칸 요약 카드 + 오늘 근무 · 이번 달 연장근무 합계
+- **피드백 · 개선 건의 (v1.2.7 · 무료 · 무서버)**: `⚙ 설정 · 연동` 하단/버전 · 업데이트 내역의 **`💬 피드백 · 개선 건의`** 버튼 → `버그 신고` / `개선 아이디어` / `기타` 선택 후 내용 작성 → **`GitHub로 보내기`**(GitHub Issues 새 글, 앱 버전 · 기기/OS 자동 첨부) 또는 **`카톡용 복사`**(`[근무 달력 v1.2.7 피드백 · 개선 아이디어]` 형식으로 클립보드 복사). 개인 일정 · 동료 이름 · 메모 내용은 절대 자동 첨부하지 않습니다
 - **내 이름 설정**: 설정 → 데이터 → **내 이름**에 이름을 저장하면 엑셀에서 내 행을 찾고, 동료 목록에 `(나)`로 표시합니다. (이름은 저장소 · APK에 들어 있지 않습니다.)
 - **인앱 자동 업데이트 (v1.2.4)**: 설정 → **🔄 앱 업데이트 확인**으로 GitHub Releases의 최신 버전을 확인하고 새 버전을 내려받아 설치
+
+---
+
+## 🆕 v1.2.7 (2026-12-30) — 사용 방법 접기 · 달력 배경 · 날짜별 메모 · 위젯 3종 · 피드백
+
+- **📖 사용 방법 기본 접힘 1줄 토글** (`activity_main.xml` + `MainActivity.kt`)
+  - 화면 아래 긴 안내 문단을 기본 접힘(`GONE`)으로 두고, 얇은 1줄 카드 **`사용 방법 보기 ▾`** → 탭하면 `사용 방법 접기 ▴` + 안내 텍스트가 펼쳐집니다
+- **🖼 달력 배경 커스텀** (`BackgroundSettings.kt` · `CalendarBackgrounds.kt` · `CalendarGridView.kt` · `UserPrefs.kt` · `MainActivity.kt`)
+  - `⚙ 설정 · 연동 → 🖼 달력 배경`: 3개 칩 **`IKEA 워터마크`**(기본) · **`없음 (순백)`** · **`내 사진 선택`**(+ `사진 삭제`), **투명도 `SeekBar` 5~40%** + 현재 퍼센트 표시 → 달력에 즉시 실시간 반영
+  - `bgMode`(`ikea`/`none`/`photo`) · `bgOpacity`(5~40, 기본 10 · 내 사진 선택 시 15) 영구 저장
+  - 내 사진: `ActivityResultContracts.OpenDocument("image/*")` → 최대 `1280px` 축소 · EXIF 회전 보정 후 `filesDir/calendar_bg.jpg` 저장 (추가 권한 불필요). 달력은 `centerCrop + alpha`로 렌더링, 위젯 3종에도 반영
+- **📝 날짜별 메모장 (당일 이슈 · 특이사항)** (`ScheduleModels.kt` · `MemoJson.kt` · `WorkDataRepository.kt` · `MainActivity.kt`)
+  - `DayInfo`에 옵셔널 **`memo: String? = null`** 추가 (값이 있을 때만 JSON 저장 → 기존 `schedule_user.json` 100% 하위 호환)
+  - `날짜 상세`에 4번째 탭 **`메모`**: 여러 줄 `EditText`(`예: 당일 이슈, 인수인계, 특이사항 입력…`) + **`저장`** / **`지우기`** 버튼
+  - 구글 캘린더 동기화 · daily_task 엑셀 업로드 · JSON 가져오기에서 **메모를 절대 덮어쓰지 않고 보존**
+  - 표시: 달력 셀(왼쪽 아래 주황 점) · 월간 위젯 셀(주황 점) · 오늘 근무/다가오는 근무 카드 1줄 요약(`📝`, 말줄임) · `오늘 태스크` 위젯 하단 1줄
+- **🧩 홈 화면 위젯 3종** (`TodayTaskWidgetProvider.kt` · `LeaveWidgetProvider.kt` · `TodayTaskWidgetRenderer.kt` · `LeaveWidgetRenderer.kt` · `WidgetData.kt`)
+  - **`근무 달력 (월간)`** (`WorkCalendarWidgetProvider` — `android:label="근무 달력 (월간)"`, 기존 배치 유지)
+  - **`근무 달력 (오늘 태스크)`**: 오늘 날짜 · 근무 구분/시간 배지(`12/31 목 · TPR근무 11:30~20:30` / `OFF` / `연차 17:30~20:30 (3시간)`) · 시간대별 업무 타임라인(현재 업무 IKEA 블루 강조) · 당일 메모 1줄 · ↻ · 탭하면 앱 열기
+  - **`근무 달력 (연차·병가)`**: 연차 잔여(`formatLeaveBalance`, `19일 5시간` / `0일`) · 병가 잔여 2칸 요약 카드(발생/사용 보조 텍스트) + `오늘 근무` · `이번 달 연장 3h` 1줄 · ↻ · 탭하면 앱 열기
+  - 세 위젯 모두 `WidgetSizing`으로 실제 픽셀 비율대로 그려 `fitCenter` + `1:1` 글자 비율 유지, 앱 데이터 · 메모 · 배경 변경 시 `updateAllWidgets()`가 3종 모두 즉시 갱신
+- **💬 피드백 · 개선 건의** (`FeedbackHelper.kt` + 설정 시트 · 피드백 시트)
+  - 카테고리 칩 `버그 신고` / `개선 아이디어` / `기타`, 여러 줄 입력, **`GitHub로 보내기`**(`https://github.com/maxkim6571/work-calendar-android/issues/new?title=…&body=…` — 앱 버전 · 기기/OS만 자동 첨부) · **`카톡용 복사`**
+  - APK/PWA 안에 토큰 없음 · 서버 없음 · 개인 일정/동료 실명/메모 자동 첨부 없음
+- **버전 · 검증**: `versionCode 11` / `versionName "1.2.7"` / `BUILD_DATE "2026-12-30"`, `AppChangelog` 맨 위 `v1.2.7`, `ImportSource` UA `WorkCalendar/1.2.7`, JVM 단위 테스트 `V127FeaturesTest` 추가 (메모 JSON 직렬화 · 병합 보존 · 배경 기본값/범위 5~40% · 위젯 데이터 계산 · 피드백 링크/복사)
+- **🚀 GitHub 자동 배포**: `main` push + Release [`v1.2.7`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.7) APK 업로드 (같은 고정 서명 키 → 덮어쓰기 설치)
 
 ---
 
@@ -110,7 +143,8 @@
 
 | 버전 | 날짜 | 핵심 변경 사항 |
 |---|---|---|
-| **v1.2.6** | 2026-12-30 | 시간단위 연차(1일=8시간) · 근무일 부분 연차(시간대) · 「근무」→「연장근무」 교체 · 색상 40종(파스텔 24 + 비비드 16) |
+| **v1.2.7** | 2026-12-30 | 사용 방법 접기 · 달력 배경 커스텀 · 날짜별 메모장 · 홈 화면 위젯 3종(월간·오늘 태스크·연차·병가) · 피드백/개선 건의 |
+| v1.2.6 | 2026-12-30 | 시간단위 연차(1일=8시간) · 근무일 부분 연차(시간대) · 「근무」→「연장근무」 교체 · 색상 40종(파스텔 24 + 비비드 16) |
 | v1.2.5 | 2026-12-30 | 위젯 크기 조절 시 글자 비율 1:1 유지(동적 리사이즈 렌더링 · fitCenter) · GitHub 자동 Release 배포 |
 | v1.2.4 | 2026-12-30 | GitHub 인앱 자동 업데이트 · 버전/날짜/업데이트 내역 화면 · 개발자/이용 범위 표시 · 공휴일 기반 클린 공개 배포판 |
 | v1.2.3 | 2026-12-30 | 바텀시트 스크롤 닫힘 버그 수정 · 원래 스케줄 잘림 해결 · 색상 24종 · 표시 이름 변경(8종) |
@@ -137,7 +171,7 @@
 
 ## 📦 설치 · 업데이트 방법
 
-1. GitHub Release [`v1.2.6`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.6)에서 `work-calendar-debug-v1.2.6.apk`를 내려받아 설치합니다.
+1. GitHub Release [`v1.2.7`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.7)에서 `work-calendar-debug-v1.2.7.apk`를 내려받아 설치합니다.
 2. 앱을 연 뒤 **⚙ 설정 · 연동 → 🔄 앱 업데이트 확인**을 누르면 다음 업데이트부터 앱 안에서 바로 내려받아 설치할 수 있습니다.
 3. 처음 '알 수 없는 앱 설치' 권한을 물으면 **설정 열기 → 이 앱 허용** 후 앱으로 돌아오면 설치 창이 자동으로 뜹니다.
 4. 기존 `v1.2.5` 이하 사용자는 같은 서명 키로 서명되어 있어 **삭제 없이 덮어쓰기 설치**가 되며, 저장된 일정 · 색상 · 표시 이름은 그대로 남습니다.
@@ -170,20 +204,29 @@ app/src/main/
 ├── java/com/taehyeon/workcalendar/
 │   ├── MainActivity.kt               # 메인 화면 · 바텀시트 · 설정/업데이트 UI
 │   ├── AppUpdater.kt                 # v1.2.4 GitHub Releases 인앱 자동 업데이트
-│   ├── AppChangelog.kt               # v1.2.6 버전 · 업데이트 내역 (v1.2.6 ~ v1.0.0)
+│   ├── AppChangelog.kt               # v1.2.7 버전 · 업데이트 내역 (v1.2.7 ~ v1.0.0)
 │   ├── WorkCalendarLogic.kt          # 시간 · 업무 동료 · 연차 계산 로직
-│   ├── WorkDataRepository.kt         # 일정 저장소 (filesDir/schedule_user.json)
-│   ├── UserPrefs.kt                  # SharedPreferences 설정 (내 이름 · 색상 · 표시 이름 등)
+│   ├── WorkDataRepository.kt         # 일정 저장소 (filesDir/schedule_user.json · 메모 보존)
+│   ├── MemoJson.kt                   # v1.2.7 날짜 메모 JSON 직렬화 · 병합 보존 · 1줄 요약
+│   ├── BackgroundSettings.kt         # v1.2.7 달력 배경 모드 · 투명도(5~40%) · 알파/크롭 계산
+│   ├── CalendarBackgrounds.kt        # v1.2.7 배경 그리기 · 내 사진 저장(1280px · EXIF 회전)
+│   ├── FeedbackHelper.kt             # v1.2.7 피드백 GitHub Issues 링크 · 카톡용 복사 문구
+│   ├── WidgetData.kt                 # v1.2.7 오늘 태스크 · 연차·병가 위젯 데이터 계산
+│   ├── UserPrefs.kt                  # SharedPreferences 설정 (내 이름 · 색상 · 표시 이름 · 배경)
 │   ├── WorkStyle.kt                  # 색상 프리셋 · 표시 이름 헬퍼
-│   ├── CalendarGridView.kt           # 월 달력 커스텀 뷰
+│   ├── CalendarGridView.kt           # 월 달력 커스텀 뷰 (배경 설정 · 메모 점)
 │   ├── CalendarSyncSource.kt         # 구글 캘린더(CalendarContract) 읽기
 │   ├── XlsxTaskParser.kt             # 순수 Kotlin 경량 .xlsx 파서
 │   ├── ExcelTaskImporter.kt          # .xlsx 가져오기 인터페이스
 │   ├── ScheduleJsonImporter.kt       # JSON 일정 가져오기
 │   ├── ScheduleModels.kt             # 모델 · 색상 팔레트
-│   ├── WidgetCalendarRenderer.kt     # 위젯 렌더러 (가로 폭 기준 비율 유지 · 연3h/+2h 마커)
+│   ├── WidgetCalendarRenderer.kt     # 월간 위젯 렌더러 (가로 폭 기준 비율 유지 · 메모 점)
+│   ├── TodayTaskWidgetRenderer.kt    # v1.2.7 오늘 태스크 위젯 렌더러
+│   ├── LeaveWidgetRenderer.kt        # v1.2.7 연차·병가 위젯 렌더러
 │   ├── WidgetSizing.kt               # v1.2.5 위젯 리사이즈 크기 계산 (세로/가로 옵션 · 픽셀 상한)
-│   ├── WorkCalendarWidgetProvider.kt # 5×5 홈 화면 위젯 (리사이즈 · 새로고침 · 앱 수정 즉시 갱신)
+│   ├── WorkCalendarWidgetProvider.kt # 월간 위젯 (리사이즈 · 새로고침 · 위젯 3종 일괄 갱신)
+│   ├── TodayTaskWidgetProvider.kt    # v1.2.7 오늘 태스크 위젯
+│   ├── LeaveWidgetProvider.kt        # v1.2.7 연차·병가 위젯
 │   └── IkeaSign.kt                   # IKEA 간판 벡터 패스
 ├── res/xml/file_paths.xml            # FileProvider 경로 (cacheDir/updates/)
 ├── res/layout/ · res/drawable/ · res/values/ · res/mipmap-anydpi-v26/
@@ -192,7 +235,8 @@ app/src/test/java/com/taehyeon/workcalendar/
 ├── WorkStyleTest.kt                  # 색상 프리셋 · 표시 이름 테스트
 ├── AppUpdaterTest.kt                 # 버전 비교 · 릴리즈 파싱 · 업데이트 내역 테스트
 ├── WidgetSizingTest.kt               # v1.2.5 위젯 리사이즈 크기 계산 테스트
-└── LeaveOvertimeTest.kt              # v1.2.6 시간단위 연차 · 부분 연차 · 연장근무 · 비비드 색상 테스트
+├── LeaveOvertimeTest.kt              # v1.2.6 시간단위 연차 · 부분 연차 · 연장근무 · 비비드 색상 테스트
+└── V127FeaturesTest.kt               # v1.2.7 메모 JSON · 배경 설정 · 위젯 데이터 · 피드백 테스트
 ```
 
 ---

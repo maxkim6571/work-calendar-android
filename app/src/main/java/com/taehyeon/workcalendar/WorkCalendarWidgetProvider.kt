@@ -45,7 +45,16 @@ class WorkCalendarWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_WIDGET_REFRESH) {
-            val appContext = context.applicationContext
+            performWidgetRefresh(context.applicationContext)
+        }
+    }
+
+    companion object {
+        private const val TAG = "WorkCalendarWidget"
+        const val ACTION_WIDGET_REFRESH = "com.taehyeon.workcalendar.action.WIDGET_REFRESH"
+
+        /** ↻ 버튼 공통 동작: 캘린더 동기화(또는 시드 보충) 후 위젯 3종을 모두 다시 그립니다. */
+        fun performWidgetRefresh(appContext: Context) {
             try {
                 val repo = WorkDataRepository.getInstance(appContext)
                 repo.ensureLoaded()
@@ -74,12 +83,8 @@ class WorkCalendarWidgetProvider : AppWidgetProvider() {
             }
             updateAllWidgets(appContext)
         }
-    }
 
-    companion object {
-        private const val TAG = "WorkCalendarWidget"
-        const val ACTION_WIDGET_REFRESH = "com.taehyeon.workcalendar.action.WIDGET_REFRESH"
-
+        /** v1.2.7: 앱 데이터·메모·배경 변경 시 위젯 3종(월간 · 오늘 태스크 · 연차·병가)을 모두 갱신합니다. */
         fun updateAllWidgets(context: Context) {
             val appContext = context.applicationContext
             try {
@@ -91,6 +96,8 @@ class WorkCalendarWidgetProvider : AppWidgetProvider() {
             } catch (e: Exception) {
                 Log.e(TAG, "위젯 목록 조회 실패", e)
             }
+            TodayTaskWidgetProvider.updateAll(appContext)
+            LeaveWidgetProvider.updateAll(appContext)
         }
 
         fun updateWidget(

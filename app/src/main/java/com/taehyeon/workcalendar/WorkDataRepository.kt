@@ -165,7 +165,8 @@ class WorkDataRepository private constructor(context: Context) {
             leaveHours = optDoubleOrNull(obj, "leaveHours"),
             leaveStart = optStringOrNull(obj, "leaveStart"),
             leaveEnd = optStringOrNull(obj, "leaveEnd"),
-            overtimeHours = optDoubleOrNull(obj, "overtimeHours")
+            overtimeHours = optDoubleOrNull(obj, "overtimeHours"),
+            memo = MemoJson.readMemo(obj)
         )
     }
 
@@ -231,6 +232,8 @@ class WorkDataRepository private constructor(context: Context) {
         d.leaveStart?.let { if (it.isNotBlank()) o.put("leaveStart", it) }
         d.leaveEnd?.let { if (it.isNotBlank()) o.put("leaveEnd", it) }
         d.overtimeHours?.let { if (it > 0.0) o.put("overtimeHours", it) }
+        // v1.2.7: 메모도 값이 있을 때만 저장 → 기존 schedule_user.json과 완전 호환
+        MemoJson.putMemo(o, d.memo)
         return o
     }
 
@@ -419,7 +422,9 @@ class WorkDataRepository private constructor(context: Context) {
             val baseline: DayRef? = incoming.original
                 ?: existing?.let { ex -> ex.original ?: if (ex.type.isNotBlank()) DayRef(ex.type, ex.time) else null }
                 ?: if (incoming.type.isNotBlank()) DayRef(incoming.type, incoming.time) else null
-            days[ds] = incoming.copy(original = baseline)
+            // v1.2.7: 새 데이터에 메모가 없으면 기존 날짜 메모를 보존합니다.
+            val memo = MemoJson.mergeMemo(incoming.memo, existing?.memo)
+            days[ds] = incoming.copy(original = baseline, memo = memo)
         }
         save()
         return ImportResult(updates.size, "json")
@@ -452,6 +457,7 @@ class WorkDataRepository private constructor(context: Context) {
             val isProtected = existing != null && (existing.userEdited || existing.type in protectedKinds)
             if (existing != null && isProtected) {
                 if (hasShift) preservedProtected++
+                // v1.2.7: existing.copy(...) 는 메모(memo)를 그대로 보존합니다.
                 days[ds] = existing.copy(
                     tasks = if (incoming.tasks.isNotEmpty() || hasShift) incoming.tasks else existing.tasks,
                     coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else existing.coworkers
@@ -468,7 +474,9 @@ class WorkDataRepository private constructor(context: Context) {
                     tasks = incoming.tasks,
                     coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else (existing?.coworkers ?: emptyList()),
                     original = baseline,
-                    userEdited = false
+                    userEdited = false,
+                    // v1.2.7: 엑셀 업로드가 날짜 메모를 덮어쓰지 않도록 기존 메모를 보존
+                    memo = MemoJson.mergeMemo(incoming.memo, existing?.memo)
                 )
                 if (existing == null || existing.type != incoming.type || existing.time != incoming.time) updatedShifts++
             } else {
@@ -484,7 +492,8 @@ class WorkDataRepository private constructor(context: Context) {
                         tasks = emptyList(),
                         coworkers = incoming.coworkers,
                         original = null,
-                        userEdited = false
+                        userEdited = false,
+                        memo = MemoJson.mergeMemo(incoming.memo, null)
                     )
                 }
             }
@@ -543,6 +552,7 @@ class WorkDataRepository private constructor(context: Context) {
                 skippedProtected++
                 continue
             }
+            // v1.2.7: 캘린더 동기화는 existing.copy(...)로 메모(memo)를 절대 덮어쓰지 않고 보존합니다.
             // 일반 "근무"가 세부 구분(TPR·1층·백룸)을 덮어쓰지 않게
             if (incoming.type == "근무" && existing.type in specifics) {
                 if (sameTime) {

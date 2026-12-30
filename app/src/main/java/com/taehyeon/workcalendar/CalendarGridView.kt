@@ -1,6 +1,7 @@
 package com.taehyeon.workcalendar
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -64,6 +65,19 @@ class CalendarGridView @JvmOverloads constructor(
     // v1.2.2: 달력 배경 이케아 간판 워터마크 패스 (공식 ikea.svg 100x40 좌표계, IkeaSign과 동일)
     private val ikeaOvalPath: Path by lazy { PathParser.createPathFromPathData(IkeaSign.OVAL_PATH) }
     private val ikeaLettersPath: Path by lazy { PathParser.createPathFromPathData(IkeaSign.LETTERS_PATH) }
+
+    // v1.2.7: 달력 배경 설정 — "ikea"(기본) / "none"(순백) / "photo"(내 사진) + 투명도 5~40%
+    private var bgMode: String = BackgroundSettings.MODE_IKEA
+    private var bgOpacity: Int = BackgroundSettings.DEFAULT_OPACITY
+    private var bgPhoto: Bitmap? = null
+
+    /** 설정 시트에서 배경을 바꾸면 즉시 달력에 반영합니다. */
+    fun setBackgroundConfig(mode: String, opacity: Int, photo: Bitmap?) {
+        bgMode = BackgroundSettings.normalizeMode(mode)
+        bgOpacity = BackgroundSettings.clampOpacity(opacity)
+        bgPhoto = photo
+        invalidate()
+    }
 
     init {
         isClickable = true
@@ -133,34 +147,23 @@ class CalendarGridView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (cellRects.isEmpty() || cellRects.size != rows * 7) buildCells(width)
-        // v1.2.2: 날짜·근무 블록 뒤에 아주 옅은 이케아 간판 워터마크
-        drawIkeaWatermark(canvas)
+        // v1.2.2~v1.2.7: 날짜·근무 블록 뒤에 IKEA 워터마크 / 순백 / 내 사진 배경
+        drawBackdrop(canvas)
         for (i in cellRects.indices) {
             drawCell(canvas, cellRects[i], cellDates[i])
         }
     }
 
     /**
-     * 달력 격자 뒤에 은은하게 깔리는 이케아 간판 배경 (v1.2.2).
-     * 파란 판(약 6%) · 노란 타원(약 12%) · IKEA 글자(약 9%) 투명도라
-     * 날짜 숫자와 근무 블록 가독성은 그대로 유지됩니다.
+     * 달력 격자 뒤 배경 (v1.2.7):
+     *  - "ikea" : IKEA 간판 워터마크 (기본, 투명도 10% = v1.2.2 모양)
+     *  - "none" : 순백 (아무것도 그리지 않음)
+     *  - "photo": 내 사진을 centerCrop + 선택한 투명도(5~40%)로 깔아 줍니다.
      */
-    private fun drawIkeaWatermark(canvas: Canvas) {
+    private fun drawBackdrop(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
-        val signW = min(width * 0.62f, dp(230f))
-        val signScale = signW / IkeaSign.VIEW_W
-        val signH = IkeaSign.VIEW_H * signScale
-        canvas.save()
-        canvas.translate((width - signW) / 2f, (height - signH) / 2f)
-        canvas.scale(signScale, signScale)
-        paint.style = Paint.Style.FILL
-        paint.color = WcColors.IKEA_WM_PLATE
-        canvas.drawRoundRect(RectF(0f, 0f, IkeaSign.VIEW_W, IkeaSign.VIEW_H), 5f, 5f, paint)
-        paint.color = WcColors.IKEA_WM_OVAL
-        canvas.drawPath(ikeaOvalPath, paint)
-        paint.color = WcColors.IKEA_WM_TEXT
-        canvas.drawPath(ikeaLettersPath, paint)
-        canvas.restore()
+        val area = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        CalendarBackgrounds.drawBackdrop(canvas, area, bgMode, bgOpacity, bgPhoto, paint, dp(230f))
     }
 
     private fun drawCell(canvas: Canvas, rect: RectF, ds: String) {
@@ -349,6 +352,13 @@ class CalendarGridView @JvmOverloads constructor(
             paint.color = withAlpha(WcColors.NAVY, alpha)
             canvas.drawCircle(rect.right - dp(7f), rect.bottom - dp(7f), dp(3f), paint)
         }
+
+        // v1.2.7: 메모가 있는 날 표시 — 왼쪽 아래 작은 주황 점
+        if (dayInfo != null && !dayInfo.memo.isNullOrBlank()) {
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(MEMO_DOT_COLOR, alpha)
+            canvas.drawCircle(rect.left + dp(7f), rect.bottom - dp(7f), dp(2.8f), paint)
+        }
     }
 
     private fun drawCenteredIn(canvas: Canvas, text: String, cx: Float, cy: Float, p: Paint) {
@@ -368,6 +378,11 @@ class CalendarGridView @JvmOverloads constructor(
     private fun withAlpha(color: Int, alpha: Int): Int {
         val a = (Color.alpha(color) * alpha / 255f).toInt().coerceIn(0, 255)
         return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+    }
+
+    companion object {
+        /** v1.2.7 메모 마커 색 (주황) */
+        const val MEMO_DOT_COLOR: Int = 0xFFF59E0B.toInt()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
