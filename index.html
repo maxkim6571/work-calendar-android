@@ -1896,7 +1896,7 @@ function matesTabHtml(rec) {
     const members = cws.filter(c => norm(c) === g || (g === "기타" && !c.group));
     if (!members.length) return;
     const label = groupLabel(g);
-    html += `<section class="grp-block" aria-label="${esc(label)} 근무">
+    html += `<section class="grp-block" aria-label="${esc(label)}">
       <div class="grp-head"><span class="grp-badge" data-g="${esc(g)}">${esc(label)}</span><span class="grp-cnt">${members.length}명</span></div>
       <ul class="mate-list">${members.map(c => {
         const me = isMeName(c.name, meName);
@@ -2419,6 +2419,7 @@ function openLeaveModal() {
     const errEl = document.getElementById("lv-err");
     const fail = msg => { errEl.textContent = msg; errEl.hidden = false; };
     if (!fw) return fail("첫 근무일을 입력해 주세요.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fw)) return fail("첫 근무일을 올바른 날짜로 입력해 주세요. (예: 2026-12-01)");
     let manual = null;
     if (manualRaw !== "") {
       manual = Number(manualRaw);
