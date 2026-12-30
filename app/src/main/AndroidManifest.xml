@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      구글 캘린더 연동(CalendarContract): 폰에 동기화된 캘린더의 근무/OFF 일정을 읽기만 합니다.
+      앱은 캘린더를 수정하거나 인터넷으로 내보내지 않습니다. (런타임 권한 요청은 설정 시트에서)
+    -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
+    <!--
+      링크 붙여넣기로 가져오기(공개 HTTPS .xlsx / .json 링크 다운로드)에만 사용합니다.
+      앱은 사용자가 붙여넣은 링크 외의 어떤 곳으로도 데이터를 보내지 않습니다.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      인앱 자동 업데이트(v1.2.4): GitHub Releases 에서 내려받은 새 버전 APK 를
+      시스템 설치 창으로 띄우기 위한 권한입니다. (사용자가 설치 화면에서 직접 승인)
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.WorkCalendar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- 공유 시트로 엑셀/JSON 파일 받기 (엑셀·쉐어포인트·카카오톡·내 파일 등) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- 파일 열기(VIEW): content/file 저장소의 .xlsx / .json -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" android:pathPattern=".*\\.xlsx" android:mimeType="*/*" />
+                <data android:scheme="file" android:host="*" android:pathPattern=".*\\.xlsx" android:mimeType="*/*" />
+                <data android:scheme="content" android:host="*" android:pathPattern=".*\\.XLSX" android:mimeType="*/*" />
+                <data android:scheme="file" android:host="*" android:pathPattern=".*\\.XLSX" android:mimeType="*/*" />
+                <data android:scheme="content" android:host="*" android:pathPattern=".*\\.json" android:mimeType="*/*" />
+                <data android:scheme="file" android:host="*" android:pathPattern=".*\\.json" android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- 인앱 업데이트 APK(cacheDir/updates/)를 시스템 설치 창에 넘겨주는 FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <receiver
+            android:name=".WorkCalendarWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.taehyeon.workcalendar.action.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/work_calendar_widget_info" />
+        </receiver>
+    </application>
+
+</manifest>

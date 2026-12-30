@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/widget_calendar_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_content_description"
+        android:scaleType="fitXY" />
+
+    <TextView
+        android:id="@+id/widget_refresh_button"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="4dp"
+        android:background="@drawable/widget_refresh_bg"
+        android:contentDescription="@string/widget_refresh_description"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:text="↻"
+        android:textColor="@color/navy"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+</FrameLayout>

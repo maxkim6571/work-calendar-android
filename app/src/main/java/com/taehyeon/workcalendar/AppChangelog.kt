@@ -1,0 +1,107 @@
+package com.taehyeon.workcalendar
+
+/** 업데이트 내역 한 버전. */
+data class ChangelogEntry(
+    val version: String,
+    val date: String,
+    val title: String,
+    val items: List<String>
+)
+
+/**
+ * 앱에 내장된 버전 · 업데이트 내역 (v1.2.4).
+ *  - 설정 · 연동 시트의 '📋 버전 · 업데이트 내역' 섹션에서 사용합니다.
+ *  - 개인정보(실명 · 연락처 · 이메일)는 넣지 않습니다. 개발자 표기는 닉네임만 사용합니다.
+ */
+object AppChangelog {
+
+    const val DEVELOPER = "맥스 (Max)"
+    const val USAGE_NOTICE = "비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)"
+
+    /** 현재 앱 버전 (build.gradle.kts 의 versionName). */
+    val currentVersion: String get() = BuildConfig.VERSION_NAME
+
+    /** 이 버전의 배포 날짜 (build.gradle.kts 의 BUILD_DATE). */
+    val buildDate: String get() = BuildConfig.BUILD_DATE
+
+    val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.2.4",
+            date = "2026-12-30",
+            title = "GitHub 인앱 자동 업데이트 · 버전 · 업데이트 내역",
+            items = listOf(
+                "🔄 앱 업데이트 확인: GitHub Releases 최신 버전 확인 → 새 버전 다운로드 → 시스템 설치창 자동 실행",
+                "📋 설정 · 연동에 현재 버전(v1.2.4) · 업데이트 날짜(2026-12-30) · 개발자(맥스 (Max)) 표시",
+                "📋 버전별 업데이트 내역(v1.2.4 ~ v1.0.0) 보기 추가",
+                "🌐 GitHub 공개 저장소(maxkim6571/work-calendar-android) Release 배포 — 공휴일만 내장된 클린 버전",
+                "📄 비상업적 · 내부 직원 전용 이용 안내 · LICENSE 추가"
+            )
+        ),
+        ChangelogEntry(
+            version = "1.2.3",
+            date = "2026-12-30",
+            title = "바텀시트 스크롤 닫힘 수정 · 색상 24종 · 표시 이름 변경",
+            items = listOf(
+                "바텀시트를 스크롤하다 실수로 닫히던 버그 수정 (NestedScrollView · 드래그 잠금)",
+                "'원래 스케줄' 텍스트 잘림 해결 (2줄 배치)",
+                "🎨 구분별 색상 24종 프리셋 + 기본색 복원",
+                "🏷 8개 구분(TPR근무·1층근무·백룸근무·근무·특근·OFF·연차·병가) 표시 이름 변경"
+            )
+        ),
+        ChangelogEntry(
+            version = "1.2.2",
+            date = "2026-12-30",
+            title = "이케아 공식 연차 규정 · IKEA 간판 아이콘 · 달력 워터마크",
+            items = listOf(
+                "이케아코리아 공식 연차 규정 (1년 미만 월차 최대 11일 · 1년차 연 20일 · 매 2년마다 +1일 · 최대 25일)",
+                "이케아 블루·노랑 런처 아이콘 + 공식 IKEA 간판",
+                "월 헤더 미니 간판 배지 · 달력 배경 워터마크"
+            )
+        ),
+        ChangelogEntry(
+            version = "1.2.1",
+            date = "2026-12-30",
+            title = "달력 가로 스와이프 세로 흔들림 수정",
+            items = listOf(
+                "달력을 좌우로 넘길 때 화면이 위아래로 흔들리던 문제 수정"
+            )
+        ),
+        ChangelogEntry(
+            version = "1.2.0",
+            date = "2026-12-30",
+            title = "공유 시트 수신 · 순수 Kotlin .xlsx 파서 · 링크 가져오기",
+            items = listOf(
+                "순수 Kotlin 경량 .xlsx 파서 (외부 라이브러리 없음)",
+                "공유 시트(ACTION_SEND · ACTION_VIEW)로 엑셀 · JSON 받기",
+                "링크 붙여넣기로 가져오기 (구글 시트 자동 변환 · 회사 로그인 링크 안내)"
+            )
+        ),
+        ChangelogEntry(
+            version = "1.1.1",
+            date = "2026-12-30",
+            title = "하단 버튼 2줄 배치 · 고정 서명 키",
+            items = listOf(
+                "하단 연차·병가 잔여 알약 + 원형 버튼 4개를 2줄 레이아웃으로 수정",
+                "업데이트마다 같은 고정 디버그 서명 키 적용 (덮어쓰기 설치 가능)"
+            )
+        ),
+        ChangelogEntry(
+            version = "1.1.0",
+            date = "2026-12-30",
+            title = "구글 캘린더 연동",
+            items = listOf(
+                "기기 CalendarContract에서 근무 · OFF 일정 읽기 (읽기 전용)",
+                "동기화할 캘린더 여러 개 선택 · 덮어쓰기 보호 규칙"
+            )
+        ),
+        ChangelogEntry(
+            version = "1.0.0",
+            date = "2026-12-30",
+            title = "근무 달력 첫 출시",
+            items = listOf(
+                "월 달력 · 날짜별 시간대 업무 · 같이 근무 동료 · 연차/병가",
+                "홈 화면 5×5 위젯 · 구분별 8색 배지 · 다가오는 근무"
+            )
+        )
+    )
+}

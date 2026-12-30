@@ -1,0 +1,3073 @@
+package com.taehyeon.workcalendar
+
+import android.Manifest
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.Spanned
+import android.text.SpannableStringBuilder
+import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.NestedScrollView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.InputStream
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.YearMonth
+import java.util.Locale
+
+/**
+ * 근무 달력 메인 화면.
+ * Muse 공유 앱(최신 스크린샷)의 구성과 동작을 네이티브 Kotlin + XML로 옮겼습니다.
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var repo: WorkDataRepository
+    private var today: LocalDate = LocalDate.now()
+    private var viewYear: Int = 2026
+    private var viewMonth: Int = 12
+    private var dataUpdatedAt: LocalTime = LocalTime.now()
+    private var currentSheet: BottomSheetDialog? = null
+    private val excelImporter: ExcelTaskImporter = XlsxTaskImporter()
+    private var shareHandledKey: String? = null
+    // v1.2.4: 버전 · 업데이트 내역 펼침 상태 / 인앱 자동 업데이트 상태
+    private var settingsChangelogExpanded = false
+    private var updateCheckInProgress = false
+    private var pendingInstallApk: File? = null
+
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchTracking = false
+    private var touchGestureDecided = false
+    private var touchHorizontalLock = false
+    private val touchSlopPx: Int by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+
+    private var rootScroll: ScrollView? = null
+    private lateinit var calendarGrid: CalendarGridView
+    private lateinit var todayHeader: LinearLayout
+    private lateinit var todayCap: TextView
+    private lateinit var settingsBtn: ImageView
+    private lateinit var todayBig: TextView
+    private lateinit var todayTaskLine: TextView
+    private lateinit var todayMateLine: TextView
+    private lateinit var nextWorkLine: TextView
+    private lateinit var prevMonthBtn: TextView
+    private lateinit var nextMonthBtn: TextView
+    private lateinit var monthTitle: TextView
+    private lateinit var todayJumpBtn: TextView
+    private lateinit var badgesContainer: LinearLayout
+    private lateinit var badgesUpdated: TextView
+    private lateinit var leaveAnnualPill: TextView
+    private lateinit var leaveSickPill: TextView
+    private lateinit var leaveSettingsBtn: ImageView
+    private lateinit var refreshBtn: ImageView
+    private lateinit var uploadBtn: ImageView
+    private lateinit var refreshStatus: TextView
+    private lateinit var upcomingCard: LinearLayout
+    private lateinit var upcomingEmpty: TextView
+
+    private val filePicker: ActivityResultLauncher<Array<String>> =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            handlePickedFile(uri)
+        }
+
+    private val calendarPermissionLauncher: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) toast("캘린더 권한이 허용됐어요.") else toast("캘린더 권한이 없으면 구글 캘린더를 불러올 수 없어요.")
+            val d = settingsDialogRef
+            val r = settingsRootRef
+            if (d != null && r != null && d.isShowing) {
+                renderSettingsContent(d, r)
+            } else if (granted) {
+                showSettingsSheet()
+            }
+        }
+
+    private var settingsDialogRef: BottomSheetDialog? = null
+    private var settingsRootRef: LinearLayout? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) shareHandledKey = savedInstanceState.getString(KEY_SHARE_KEY)
+        repo = WorkDataRepository.getInstance(this)
+        repo.ensureLoaded()
+        // v1.2.3: 사용자가 바꾼 구분별 색상·표시 이름을 먼저 반영합니다.
+        WorkStyle.load(prefs())
+        today = LocalDate.now()
+        viewYear = today.year
+        viewMonth = today.monthValue
+        dataUpdatedAt = LocalTime.now()
+
+        setContentView(R.layout.activity_main)
+        bindViews()
+        setupListeners()
+        renderAll()
+        handleShareIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_SHARE_KEY, shareHandledKey)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val now = LocalDate.now()
+        if (now != today) {
+            today = now
+            viewYear = now.year
+            viewMonth = now.monthValue
+            renderAll()
+        } else {
+            renderRefreshStatus()
+        }
+        // v1.2.4: '알 수 없는 앱 설치' 권한을 허용하고 돌아오면 내려받아 둔 APK 설치 창을 이어서 띄웁니다.
+        val pending = pendingInstallApk
+        if (pending != null && AppUpdater.canInstallPackages(this)) {
+            pendingInstallApk = null
+            installDownloadedApk(pending)
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownX = ev.x
+                touchDownY = ev.y
+                touchTracking = true
+                touchGestureDecided = false
+                touchHorizontalLock = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (touchTracking) {
+                    val adx = Math.abs(ev.x - touchDownX)
+                    val ady = Math.abs(ev.y - touchDownY)
+                    if (!touchGestureDecided && (adx > touchSlopPx || ady > touchSlopPx)) {
+                        if (adx >= ady * 0.9f) {
+                            // 가로 스와이프 의도 → 바깥 ScrollView의 세로 스크롤 가로채기 차단
+                            touchHorizontalLock = true
+                            touchGestureDecided = true
+                            rootScroll?.requestDisallowInterceptTouchEvent(true)
+                        } else if (ady > touchSlopPx * 1.3f && ady > adx * 1.2f) {
+                            touchHorizontalLock = false
+                            touchGestureDecided = true
+                            rootScroll?.requestDisallowInterceptTouchEvent(false)
+                        }
+                    }
+                    if (touchHorizontalLock) {
+                        // 손가락이 흔들려도 위아래로 흔들리지 않도록 잠금 유지
+                        rootScroll?.requestDisallowInterceptTouchEvent(true)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                rootScroll?.requestDisallowInterceptTouchEvent(false)
+                if (touchTracking) {
+                    val dx = ev.x - touchDownX
+                    val dy = ev.y - touchDownY
+                    // 가로 이동이 세로 이동보다 크고 임계값을 넘을 때만 달을 넘깁니다.
+                    if (Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy)) {
+                        changeMonth(if (dx < 0) 1 else -1)
+                    }
+                }
+                touchTracking = false
+                touchHorizontalLock = false
+                touchGestureDecided = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                rootScroll?.requestDisallowInterceptTouchEvent(false)
+                touchTracking = false
+                touchHorizontalLock = false
+                touchGestureDecided = false
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun bindViews() {
+        rootScroll = findViewById(R.id.rootScroll)
+        calendarGrid = findViewById(R.id.calendarGrid)
+        todayHeader = findViewById(R.id.todayHeader)
+        todayCap = findViewById(R.id.todayCap)
+        settingsBtn = findViewById(R.id.settingsBtn)
+        todayBig = findViewById(R.id.todayBig)
+        todayTaskLine = findViewById(R.id.todayTaskLine)
+        todayMateLine = findViewById(R.id.todayMateLine)
+        nextWorkLine = findViewById(R.id.nextWorkLine)
+        prevMonthBtn = findViewById(R.id.prevMonth)
+        nextMonthBtn = findViewById(R.id.nextMonth)
+        monthTitle = findViewById(R.id.monthTitle)
+        todayJumpBtn = findViewById(R.id.todayJump)
+        badgesContainer = findViewById(R.id.badgesContainer)
+        badgesUpdated = findViewById(R.id.badgesUpdated)
+        leaveAnnualPill = findViewById(R.id.leaveAnnualPill)
+        leaveSickPill = findViewById(R.id.leaveSickPill)
+        leaveSettingsBtn = findViewById(R.id.leaveSettingsBtn)
+        refreshBtn = findViewById(R.id.refreshBtn)
+        uploadBtn = findViewById(R.id.uploadBtn)
+        refreshStatus = findViewById(R.id.refreshStatus)
+        upcomingCard = findViewById(R.id.upcomingCard)
+        upcomingEmpty = findViewById(R.id.upcomingEmpty)
+    }
+
+    private fun setupListeners() {
+        todayHeader.setOnClickListener { showDayDetail(today.toString()) }
+        prevMonthBtn.setOnClickListener { changeMonth(-1) }
+        nextMonthBtn.setOnClickListener { changeMonth(1) }
+        todayJumpBtn.setOnClickListener { goToToday() }
+        leaveAnnualPill.setOnClickListener { showLeaveModal() }
+        leaveSickPill.setOnClickListener { showLeaveModal() }
+        leaveSettingsBtn.setOnClickListener { showLeaveModal() }
+        refreshBtn.setOnClickListener { onRefreshClicked() }
+        uploadBtn.setOnClickListener { showImportSheet() }
+        settingsBtn.setOnClickListener { showSettingsSheet() }
+        calendarGrid.onDateClick = { ds -> showDayDetail(ds) }
+    }
+
+    // ── 사용자 설정 헬퍼 ──
+
+    private fun prefs(): UserPrefs = UserPrefs.get(this)
+
+    // ── 단위/공통 UI 헬퍼 ──
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun dpF(v: Float): Float = v * resources.displayMetrics.density
+
+    private fun bgRounded(
+        color: Int,
+        radiusDp: Float,
+        strokeColor: Int? = null,
+        strokeDp: Float = 0f
+    ): GradientDrawable {
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.RECTANGLE
+        d.cornerRadius = dpF(radiusDp)
+        d.setColor(color)
+        if (strokeColor != null && strokeDp > 0f) {
+            d.setStroke(dpF(strokeDp).toInt().coerceAtLeast(1), strokeColor)
+        }
+        return d
+    }
+
+    private fun makeText(text: CharSequence, sizeSp: Float, color: Int, bold: Boolean = false): TextView {
+        val t = TextView(this)
+        t.text = text
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        t.setTextColor(color)
+        t.includeFontPadding = false
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        return t
+    }
+
+    private fun lpMatch(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    private fun lpWrap(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    /** 받침 유무에 따라 "으로/로"를 붙입니다(특근→특근으로, 오픈→오픈로, 코랄→코랄로). */
+    private fun euroRo(word: String): String {
+        val last = word.lastOrNull() ?: return word
+        val isHangul = last.code in 0xAC00..0xD7A3
+        val jong = if (isHangul) (last.code - 0xAC00) % 28 else 0
+        return word + if (jong != 0 && jong != 8) "으로" else "로"
+    }
+
+    private fun makePill(text: String, textColor: Int, bgColor: Int, marginStartPx: Int = 0): TextView {
+        val p = makeText(text, 10.5f, textColor, true)
+        p.setPadding(dp(7), dp(2), dp(7), dp(2))
+        p.background = bgRounded(bgColor, 999f)
+        p.isSingleLine = true
+        val lp = lpWrap()
+        lp.marginStart = marginStartPx
+        p.layoutParams = lp
+        return p
+    }
+
+    private fun makePanelText(text: String, topMarginPx: Int): TextView {
+        val t = makeText(text, 14f, WcColors.DIM, true)
+        t.setPadding(dp(16), dp(12), dp(16), dp(12))
+        t.background = bgRounded(WcColors.PANEL, 16f)
+        t.setLineSpacing(0f, 1.25f)
+        t.layoutParams = lpMatch().apply { topMargin = topMarginPx }
+        return t
+    }
+
+    private fun makeLabeledField(label: String, field: View): LinearLayout {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.addView(makeText(label, 14f, WcColors.DIM, true))
+        val lp = lpMatch()
+        lp.topMargin = dp(4)
+        col.addView(field, lp)
+        return col
+    }
+
+    private fun makeTimeField(label: String, value: String, onChange: (String) -> Unit): LinearLayout {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.addView(makeText(label, 14f, WcColors.DIM, true))
+        val field = makeText(value, 18f, WcColors.TEXT, true)
+        field.gravity = Gravity.CENTER_VERTICAL
+        field.setPadding(dp(12), dp(12), dp(12), dp(12))
+        field.background = bgRounded(WcColors.PANEL, 16f, WcColors.BORDER, 1f)
+        field.isClickable = true
+        field.setOnClickListener {
+            val cur = WorkCalendarLogic.toMin(value) ?: (11 * 60 + 30)
+            TimePickerDialog(this, { _, hour, minute ->
+                onChange(String.format(Locale.US, "%02d:%02d", hour, minute))
+            }, cur / 60, cur % 60, true).show()
+        }
+        col.addView(field, lpMatch().apply { topMargin = dp(4) })
+        return col
+    }
+
+    // ── 메인 화면 렌더 ──
+
+    private fun renderAll() {
+        renderHeader()
+        renderMonthHeader()
+        renderCalendar()
+        renderBadges()
+        renderLeaveSection()
+        renderUpcoming()
+        renderRefreshStatus()
+    }
+
+    private fun renderHeader() {
+        todayCap.text = "오늘 · ${WorkCalendarLogic.dateTitle(today)}"
+        val day = repo.getDay(today.toString())
+        if (day == null || day.type.isBlank()) {
+            todayBig.text = "미정"
+            todayBig.setTextColor(WcColors.TEXT)
+        } else {
+            todayBig.text = WorkCalendarLogic.shiftText(day.type, day.time)
+            todayBig.setTextColor(WcColors.kind(day.type).text)
+        }
+
+        val tasks = day?.tasks ?: emptyList()
+        val nowHM = WorkCalendarLogic.nowHM()
+        val status = WorkCalendarLogic.taskStatus(tasks, nowHM)
+        val cur = status.current
+        val nxt = status.next
+        val nnext = status.nextNext
+        val workToday = day != null && WorkCalendarLogic.isWork(day.type)
+
+        if (workToday && day != null) {
+            val line = StringBuilder()
+            if (cur != null) {
+                line.append("지금 ${cur.name} (${cur.time})")
+                if (nxt != null) line.append(" · 다음 ${nxt.name} ${nxt.time}")
+                if (nnext != null) line.append(" · 그다음 ${nnext.name} ${nnext.time}")
+            } else if (nxt != null) {
+                line.append("다음 업무 ${nxt.name} ${nxt.time}")
+                if (nnext != null) line.append(" · 그다음 ${nnext.name} ${nnext.time}")
+            }
+            if (line.isNotEmpty()) {
+                todayTaskLine.text = line.toString()
+                todayTaskLine.visibility = View.VISIBLE
+            } else {
+                todayTaskLine.visibility = View.GONE
+            }
+
+            if (cur != null && !WorkCalendarLogic.isMeeting(cur.name) && day.coworkers.isNotEmpty()) {
+                val mates = WorkCalendarLogic.taskMates(cur, day.coworkers, prefs().myName)
+                val accent = WcColors.taskColor(cur.name)
+                val label = "지금 같이 ${cur.name}"
+                val ssb = SpannableStringBuilder()
+                ssb.append(label)
+                ssb.setSpan(ForegroundColorSpan(accent), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                ssb.setSpan(StyleSpan(Typeface.BOLD), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val tail = if (mates.isEmpty()) " 하는 동료 없음" else " · ${WorkCalendarLogic.taskMatesDisplay(mates)}"
+                ssb.append(tail)
+                ssb.setSpan(ForegroundColorSpan(WcColors.DIM), label.length, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                todayMateLine.text = ssb
+                todayMateLine.visibility = View.VISIBLE
+            } else {
+                todayMateLine.visibility = View.GONE
+            }
+        } else {
+            todayTaskLine.visibility = View.GONE
+            todayMateLine.visibility = View.GONE
+        }
+
+        val todayStr = today.toString()
+        val nextWork = repo.allDates().asSequence()
+            .filter { it > todayStr }
+            .mapNotNull { ds -> repo.getDay(ds)?.let { ds to it } }
+            .firstOrNull { WorkCalendarLogic.isWork(it.second.type) }
+        if (nextWork != null) {
+            nextWorkLine.text = "다음 근무 ${WorkCalendarLogic.dateTitle(nextWork.first)} · ${WorkCalendarLogic.shiftText(nextWork.second.type, nextWork.second.time)}"
+            nextWorkLine.visibility = View.VISIBLE
+        } else {
+            nextWorkLine.visibility = View.GONE
+        }
+    }
+
+    private fun renderMonthHeader() {
+        monthTitle.text = "${viewYear}년 ${viewMonth}월"
+        todayJumpBtn.visibility = if (viewYear == today.year && viewMonth == today.monthValue) View.GONE else View.VISIBLE
+    }
+
+    private fun renderCalendar() {
+        calendarGrid.setData(viewYear, viewMonth, today, repo.daysSnapshot(), repo.holidaysSnapshot())
+    }
+
+    private fun renderBadges() {
+        badgesContainer.removeAllViews()
+        val counts = LinkedHashMap<String, MutableList<String>>()
+        for (k in WorkCalendarLogic.KINDS) counts[k] = mutableListOf()
+        val prefix = WorkCalendarLogic.monthPrefix(viewYear, viewMonth)
+        for (ds in repo.allDates()) {
+            if (!ds.startsWith(prefix)) continue
+            val d = repo.getDay(ds) ?: continue
+            counts[d.type]?.add(ds)
+        }
+        WorkCalendarLogic.KINDS.chunked(4).forEachIndexed { rowIndex, chunk ->
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.layoutParams = lpMatch().apply { topMargin = if (rowIndex == 0) 0 else dp(6) }
+            for ((colIndex, kind) in chunk.withIndex()) {
+                val kc = WcColors.kind(kind)
+                val count = counts[kind]?.size ?: 0
+                val chip = TextView(this)
+                chip.text = "${WorkStyle.displayLabel(kind)} ${count}일"
+                chip.gravity = Gravity.CENTER
+                chip.setTextColor(kc.text)
+                chip.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                chip.background = bgRounded(kc.bg, 999f)
+                chip.isSingleLine = false
+                chip.maxLines = 2
+                chip.includeFontPadding = false
+                chip.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+                val marg = LinearLayout.LayoutParams(0, dp(36), 1f)
+                marg.marginStart = if (colIndex == 0) 0 else dp(6)
+                chip.layoutParams = marg
+                chip.setOnClickListener { showDateListModal(kind) }
+                row.addView(chip)
+            }
+            badgesContainer.addView(row)
+        }
+        badgesUpdated.text = String.format(Locale.US, "%02d:%02d 업데이트", dataUpdatedAt.hour, dataUpdatedAt.minute)
+    }
+
+    private fun renderLeaveSection() {
+        val leave = repo.getLeave()
+        val todayStr = today.toString()
+        val viewedEnd = YearMonth.of(viewYear, viewMonth).atEndOfMonth().toString()
+        val isCurOrFuture = viewYear * 12 + viewMonth >= today.year * 12 + today.monthValue
+        val go = if (isCurOrFuture) viewedEnd else todayStr
+        // v1.2.2: 1년 미만은 월차 1~11일, 1년 이상은 이케아코리아 규정(연 20일 · 매 2년마다 +1일 · 최대 25일)
+        val autoEarned = WorkCalendarLogic.earnedLeave(leave.firstWorkDate, go)
+        val earned = leave.manualAccrued ?: autoEarned
+        var usedAnnual = 0
+        var usedSick = 0
+        for (ds in repo.allDates()) {
+            if (ds > go) continue
+            when (repo.getDay(ds)?.type) {
+                "연차" -> usedAnnual++
+                "병가" -> usedSick++
+                else -> {}
+            }
+        }
+        val remainAnnual = earned - usedAnnual
+        val remainSick = leave.sickAllowance - usedSick
+        leaveAnnualPill.text = "연차 잔여 ${remainAnnual}일"
+        leaveSickPill.text = "병가 잔여 ${remainSick}일"
+        leaveAnnualPill.setTextColor(if (remainAnnual < 0) WcColors.SUN else 0xFF15803D.toInt())
+        leaveSickPill.setTextColor(if (remainSick < 0) WcColors.SUN else 0xFFBE123C.toInt())
+    }
+
+    private fun renderUpcoming() {
+        upcomingCard.removeAllViews()
+        val todayStr = today.toString()
+        val upcoming = repo.allDates().asSequence()
+            .filter { it >= todayStr }
+            .mapNotNull { ds -> repo.getDay(ds)?.let { ds to it } }
+            .filter { WorkCalendarLogic.isWork(it.second.type) }
+            .take(5)
+            .toList()
+        if (upcoming.isEmpty()) {
+            upcomingCard.visibility = View.GONE
+            upcomingEmpty.visibility = View.VISIBLE
+            return
+        }
+        upcomingCard.visibility = View.VISIBLE
+        upcomingEmpty.visibility = View.GONE
+
+        for ((index, item) in upcoming.withIndex()) {
+            val ds = item.first
+            val d = item.second
+            val kc = WcColors.kind(d.type)
+
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(0, dp(14), 0, dp(14))
+            row.layoutParams = lpMatch()
+            row.isClickable = true
+            row.setOnClickListener { showDayDetail(ds) }
+
+            val dateText = WorkCalendarLogic.dateTitle(ds)
+            val left: TextView
+            if (ds == todayStr) {
+                val ssb = SpannableStringBuilder(dateText)
+                val start = ssb.length
+                ssb.append("  오늘")
+                ssb.setSpan(ForegroundColorSpan(WcColors.NAVY), start, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                ssb.setSpan(StyleSpan(Typeface.BOLD), start, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                left = makeText(ssb, 15f, WcColors.TEXT, true)
+            } else {
+                left = makeText(dateText, 15f, WcColors.TEXT, true)
+            }
+            row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            val badge = makeText(WorkCalendarLogic.shiftText(d.type, d.time), 13.5f, kc.text, true)
+            badge.gravity = Gravity.CENTER
+            badge.setPadding(dp(11), dp(4), dp(11), dp(4))
+            badge.background = bgRounded(kc.bg, 999f)
+            badge.isSingleLine = true
+            row.addView(badge, lpWrap())
+
+            upcomingCard.addView(row)
+            if (index < upcoming.size - 1) {
+                val divider = View(this)
+                divider.setBackgroundColor(WcColors.BORDER)
+                upcomingCard.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+            }
+        }
+    }
+
+    private fun renderRefreshStatus() {
+        refreshStatus.text = repo.getRefreshStatusText()
+    }
+
+    private fun changeMonth(delta: Int) {
+        var m = viewMonth + delta
+        var y = viewYear
+        while (m < 1) {
+            m += 12
+            y -= 1
+        }
+        while (m > 12) {
+            m -= 12
+            y += 1
+        }
+        viewYear = y
+        viewMonth = m
+        renderAll()
+    }
+
+    private fun goToToday() {
+        today = LocalDate.now()
+        viewYear = today.year
+        viewMonth = today.monthValue
+        renderAll()
+    }
+
+    private fun onRefreshClicked() {
+        refreshBtn.isEnabled = false
+        refreshStatus.setTextColor(WcColors.NAVY)
+        refreshStatus.text = "새로고침 중…"
+        refreshStatus.postDelayed({
+            val p = prefs()
+            var seedAdded = 0
+            if (!p.seedCleared) {
+                seedAdded = repo.refreshFromSeed().addedDays
+            }
+            val syncNote = syncSelectedCalendars(p.overwriteEdited)
+            today = LocalDate.now()
+            dataUpdatedAt = LocalTime.now()
+            refreshBtn.isEnabled = true
+            renderAll()
+            updateWidgets()
+            refreshStatus.setTextColor(WcColors.DIM)
+            refreshStatus.text = repo.getRefreshStatusText()
+            when {
+                syncNote != null -> toast("캘린더 동기화: $syncNote")
+                seedAdded > 0 -> toast("${seedAdded}일을 새로 불러왔어요.")
+                else -> toast(if (p.seedCleared) "새로고침했어요." else "변경 없음")
+            }
+        }, 400)
+    }
+
+    /**
+     * 선택해 둔 구글 캘린더를 지금 기간(지난달 1일 ~ 3개월 뒤 말일)으로 읽어 schedule_user.json에 반영합니다.
+     * 권한이 없거나 선택한 캘린더가 없으면 아무것도 하지 않고 null을 돌려줍니다.
+     */
+    private fun syncSelectedCalendars(overwrite: Boolean): String? {
+        if (!CalendarStore.hasPermission(this)) return null
+        val ids = prefs().calendarIds()
+        if (ids.isEmpty()) return null
+        val todayDate = LocalDate.now()
+        val from = CalendarSyncRange.from(todayDate)
+        val to = CalendarSyncRange.to(todayDate)
+        val updates = try {
+            CalendarStore.fetchShifts(this, ids, from, to)
+        } catch (e: Exception) {
+            return "캘린더를 읽지 못했어요: ${e.message ?: e.javaClass.simpleName}"
+        }
+        val result = repo.applyCalendarSync(updates, overwrite)
+        val stamp = WorkDataRepository.nowStamp()
+        val note = if (updates.isEmpty()) "가져온 근무 일정 없음" else result.summary()
+        prefs().lastCalendarSync = stamp
+        prefs().lastCalendarSyncNote = note
+        repo.setRefreshStatus(stamp, note)
+        return note
+    }
+
+    private fun updateWidgets() {
+        WorkCalendarWidgetProvider.updateAllWidgets(this)
+    }
+
+    // ── 바텀시트 ──
+
+    private fun newSheet(rememberAsCurrent: Boolean): Pair<BottomSheetDialog, LinearLayout> {
+        if (rememberAsCurrent) currentSheet?.dismiss()
+        val dialog = BottomSheetDialog(this)
+        // v1.2.3: 일반 ScrollView 대신 NestedScrollView를 씁니다.
+        // 안쪽 스크롤과 BottomSheetBehavior의 중첩 스크롤이 자연스럽게 이어지도록 하기 위해서입니다.
+        val scroll = NestedScrollView(this)
+        scroll.isFillViewport = false
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setPadding(dp(20), dp(14), dp(20), dp(28))
+        root.setBackgroundColor(Color.WHITE)
+        scroll.addView(
+            root,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        dialog.setContentView(scroll)
+        try {
+            // v1.2.3: 시트를 손가락으로 끌어 닫을 수 없게 고정합니다(isDraggable=false).
+            // 내용을 스크롤 내렸다가 다시 올리려고 아래로 스와이프할 때 시트 닫기 드래그로 가로채여
+            // 닫혀 버리던 버그를 원천 차단합니다. 닫기는 상단 ✕ 버튼 · 바깥 어두운 영역 탭 · 뒤로가기로 유지됩니다.
+            val behavior = dialog.behavior
+            behavior.isDraggable = false
+            behavior.setSkipCollapsed(true)
+            behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        } catch (_: Exception) {
+        }
+        if (rememberAsCurrent) {
+            currentSheet = dialog
+            dialog.setOnDismissListener { if (currentSheet === dialog) currentSheet = null }
+        }
+        return Pair(dialog, root)
+    }
+
+    private fun createSheet(): Pair<BottomSheetDialog, LinearLayout> = newSheet(true)
+
+    // ── 날짜 상세 ──
+
+    private fun showDayDetail(ds: String, initialTab: String? = null, preselectedKind: String? = null) {
+        val (dialog, root) = createSheet()
+        val d = repo.getDay(ds)
+        val tCount = d?.tasks?.size ?: 0
+        val cCount = d?.coworkers?.size ?: 0
+        val defaultTab = if (tCount == 0 && cCount > 0) "coworkers" else "tasks"
+        val tab = initialTab ?: if (preselectedKind != null) "edit" else defaultTab
+        renderDayDetailContent(dialog, root, ds, tab, preselectedKind)
+        dialog.show()
+    }
+
+    private fun renderDayDetailContent(
+        dialog: BottomSheetDialog,
+        root: LinearLayout,
+        ds: String,
+        tab: String,
+        pendingKind: String?
+    ) {
+        root.removeAllViews()
+        val day = repo.getDay(ds)
+        val isToday = ds == today.toString()
+        val holiday = repo.getHoliday(ds)
+        val origText = WorkCalendarLogic.originalText(day)
+        val currentText = WorkCalendarLogic.daySubText(day)
+
+        // 헤더
+        val headerRow = LinearLayout(this)
+        headerRow.orientation = LinearLayout.HORIZONTAL
+        headerRow.gravity = Gravity.TOP
+        val leftCol = LinearLayout(this)
+        leftCol.orientation = LinearLayout.VERTICAL
+        headerRow.addView(leftCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val titleRow = LinearLayout(this)
+        titleRow.orientation = LinearLayout.HORIZONTAL
+        titleRow.gravity = Gravity.CENTER_VERTICAL
+        titleRow.addView(makeText(WorkCalendarLogic.dateTitle(ds), 20f, WcColors.TEXT, true))
+        if (isToday) {
+            val pill = makeText("오늘", 11f, Color.WHITE, true)
+            pill.setPadding(dp(8), dp(2), dp(8), dp(2))
+            pill.background = bgRounded(WcColors.NAVY, 999f)
+            val lp = lpWrap()
+            lp.marginStart = dp(8)
+            titleRow.addView(pill, lp)
+        }
+        leftCol.addView(titleRow)
+
+        val sub = SpannableStringBuilder()
+        if (!holiday.isNullOrBlank()) {
+            val h = "$holiday "
+            sub.append(h)
+            sub.setSpan(ForegroundColorSpan(WcColors.SUN), 0, h.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sub.setSpan(StyleSpan(Typeface.BOLD), 0, h.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        sub.append(currentText)
+        val subTv = makeText(sub, 14f, WcColors.DIM, true)
+        leftCol.addView(subTv, lpMatch().apply { topMargin = dp(3) })
+
+        val closeBtn = makeText("✕", 18f, WcColors.TEXT, true)
+        closeBtn.gravity = Gravity.CENTER
+        closeBtn.background = bgRounded(WcColors.PANEL, 999f)
+        closeBtn.setOnClickListener { dialog.dismiss() }
+        headerRow.addView(closeBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(headerRow, lpMatch())
+
+        // 빠른 버튼 2줄 배치 (v1.2.3):
+        //  1줄 — 특근으로 바꾸기 · ↩ 되돌리기 버튼
+        //  2줄 — 원래 스케줄: TPR근무(11:30~20:30) 전체를 줄바꿈해서 잘리지 않게 표시
+        val quickCol = LinearLayout(this)
+        quickCol.orientation = LinearLayout.VERTICAL
+        val quickRow = LinearLayout(this)
+        quickRow.orientation = LinearLayout.HORIZONTAL
+        quickRow.gravity = Gravity.CENTER_VERTICAL
+        quickCol.addView(quickRow, lpMatch())
+
+        val currentKind = day?.type ?: ""
+        if (currentKind != "특근") {
+            val spKc = WcColors.kind("특근")
+            val specialBtn = makeText("${euroRo(WorkStyle.displayLabel("특근"))} 바꾸기", 13f, spKc.text, true)
+            specialBtn.gravity = Gravity.CENTER
+            specialBtn.setPadding(dp(14), dp(7), dp(14), dp(7))
+            specialBtn.background = bgRounded(spKc.bg, 999f, spKc.solid, 1.5f)
+            specialBtn.setOnClickListener {
+                if (day != null && WorkCalendarLogic.isWork(day.type)) {
+                    applySpecialDirect(ds, day, dialog)
+                } else {
+                    renderDayDetailContent(dialog, root, ds, "edit", "특근")
+                }
+            }
+            quickRow.addView(specialBtn, lpWrap())
+        }
+
+        if (origText != null && day != null) {
+            val label = if (day.type == "연차" || day.type == "병가") "↩ ${WorkStyle.displayLabel(day.type)} 취소·되돌리기" else "↩ 되돌리기"
+            val revertBtn = makeText(label, 13f, Color.WHITE, true)
+            revertBtn.gravity = Gravity.CENTER
+            revertBtn.setPadding(dp(14), dp(7), dp(14), dp(7))
+            revertBtn.background = bgRounded(WcColors.NAVY, 999f)
+            revertBtn.setOnClickListener { revertDayFromDialog(ds, dialog) }
+            val lp = lpWrap()
+            lp.marginStart = if (quickRow.childCount > 0) dp(8) else 0
+            quickRow.addView(revertBtn, lp)
+        } else {
+            val revertDisabled = makeText("↩ 되돌리기", 13f, WcColors.DIM, true)
+            revertDisabled.gravity = Gravity.CENTER
+            revertDisabled.setPadding(dp(14), dp(7), dp(14), dp(7))
+            revertDisabled.background = bgRounded(WcColors.PANEL, 999f)
+            revertDisabled.alpha = 0.7f
+            val lp = lpWrap()
+            lp.marginStart = if (quickRow.childCount > 0) dp(8) else 0
+            quickRow.addView(revertDisabled, lp)
+        }
+
+        val origTv = makeText(
+            if (origText != null) "원래 스케줄: $origText" else "스케줄이 있는 날만 되돌릴 수 있어요",
+            12f, WcColors.DIM, true
+        )
+        origTv.setLineSpacing(0f, 1.2f)
+        quickCol.addView(origTv, lpMatch().apply { topMargin = dp(8) })
+        quickCol.layoutParams = lpMatch().apply { topMargin = dp(12) }
+        root.addView(quickCol)
+
+        // 3단 탭
+        val taskCount = day?.tasks?.size ?: 0
+        val mateCount = day?.coworkers?.size ?: 0
+        val tabsContainer = LinearLayout(this)
+        tabsContainer.orientation = LinearLayout.HORIZONTAL
+        tabsContainer.background = bgRounded(WcColors.PANEL, 16f)
+        tabsContainer.setPadding(dp(4), dp(4), dp(4), dp(4))
+        tabsContainer.layoutParams = lpMatch().apply { topMargin = dp(14) }
+        val tabDefs = listOf(
+            "tasks" to ("시간대별 업무" + if (taskCount > 0) " $taskCount" else ""),
+            "coworkers" to ("같이 근무" + if (mateCount > 0) " $mateCount" else ""),
+            "edit" to "구분·시간 수정"
+        )
+        for ((key, label) in tabDefs) {
+            val active = key == tab
+            val tb = makeText(label, 13f, if (active) Color.WHITE else WcColors.DIM, true)
+            tb.gravity = Gravity.CENTER
+            tb.isSingleLine = true
+            tb.setPadding(dp(2), dp(10), dp(2), dp(10))
+            if (active) tb.background = bgRounded(WcColors.NAVY, 12f)
+            tb.setOnClickListener {
+                if (key != tab) {
+                    renderDayDetailContent(dialog, root, ds, key, if (key == "edit") pendingKind else null)
+                }
+            }
+            tabsContainer.addView(tb, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(tabsContainer)
+
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        root.addView(body, lpMatch().apply { topMargin = dp(14) })
+
+        when (tab) {
+            "coworkers" -> buildCoworkersTab(body, ds, day)
+            "edit" -> buildEditTab(body, dialog, root, ds, day, pendingKind)
+            else -> buildTasksTab(body, ds, day)
+        }
+    }
+
+    private fun applySpecialDirect(ds: String, day: DayInfo, dialog: BottomSheetDialog) {
+        val updated = day.copy(type = "특근", original = day.original, userEdited = true)
+        repo.upsertDay(ds, updated)
+        dialog.dismiss()
+        renderAll()
+        updateWidgets()
+        toast("${WorkCalendarLogic.dateTitle(ds)} 일정을 ${WorkCalendarLogic.shiftText("특근", day.time)}로 저장했어요.")
+    }
+
+    private fun revertDayFromDialog(ds: String, dialog: BottomSheetDialog) {
+        val day = repo.getDay(ds) ?: return
+        val orig = day.original ?: return
+        val restored = day.copy(type = orig.type, time = orig.time, userEdited = false)
+        repo.upsertDay(ds, restored)
+        dialog.dismiss()
+        renderAll()
+        updateWidgets()
+        toast("${WorkCalendarLogic.dateTitle(ds)} 원래 스케줄(${WorkCalendarLogic.shiftText(orig.type, orig.time)})로 되돌렸어요.")
+    }
+
+    // ── 탭 1: 시간대별 업무 ──
+
+    private fun buildTasksTab(body: LinearLayout, ds: String, day: DayInfo?) {
+        val tasks = day?.tasks ?: emptyList()
+        val coworkers = day?.coworkers ?: emptyList()
+        val coworkerTaskCount = coworkers.count { it.tasks.isNotEmpty() }
+        val isToday = ds == today.toString()
+        val nowHM = WorkCalendarLogic.nowHM()
+        val status = if (isToday) WorkCalendarLogic.taskStatus(tasks, nowHM) else WorkCalendarLogic.DayTaskStatus()
+        val cur = if (isToday) status.current else null
+        val nxt = if (isToday) status.next else null
+        val nnext = if (isToday) status.nextNext else null
+
+        if (isToday && (cur != null || nxt != null)) {
+            val text = StringBuilder()
+            if (cur != null) {
+                text.append("지금 ${cur.name} ${cur.time}")
+                if (nxt != null) text.append(" · 다음 ${nxt.name} ${nxt.time}")
+                if (nnext != null) text.append(" · 그다음 ${nnext.name} ${nnext.time}")
+            } else if (nxt != null) {
+                text.append("다음 업무 ${nxt.name} ${nxt.time}")
+                if (nnext != null) text.append(" · 그다음 ${nnext.name} ${nnext.time}")
+            }
+            val tv = makeText(text.toString(), 13.5f, WcColors.NAVY, true)
+            tv.setPadding(dp(14), dp(12), dp(14), dp(12))
+            tv.background = bgRounded(WcColors.TPR.bg, 16f)
+            tv.setLineSpacing(0f, 1.25f)
+            body.addView(tv, lpMatch().apply { bottomMargin = dp(12) })
+        }
+
+        if (tasks.isEmpty()) {
+            val empty = makeText("이 날은 시간대별 업무가 없어요.", 14f, WcColors.DIM, false)
+            empty.gravity = Gravity.CENTER
+            empty.setPadding(dp(16), dp(18), dp(16), dp(18))
+            empty.background = bgRounded(WcColors.PANEL, 16f)
+            body.addView(empty, lpMatch())
+            return
+        }
+
+        if (coworkerTaskCount == 0) {
+            val note = makeText(
+                "이 날은 동료 시간대 업무 정보가 없어요. 데일리태스크 엑셀을 첨부하면 시간대마다 같이 하는 동료를 보여줘요.",
+                14f, WcColors.DIM, true
+            )
+            note.setPadding(dp(14), dp(12), dp(14), dp(12))
+            note.background = bgRounded(WcColors.PANEL, 16f)
+            body.addView(note, lpMatch().apply { bottomMargin = dp(12) })
+        }
+
+        for ((idx, task) in tasks.withIndex()) {
+            val range = WorkCalendarLogic.rangeStartEnd(task.time)
+            val isNow = isToday && range != null && range.start <= nowHM && nowHM < range.end
+            val isNextTask = isToday && nxt != null && task.time == nxt.time && task.name == nxt.name
+            val isNextNextTask = isToday && nnext != null && task.time == nnext.time && task.name == nnext.name
+            val accent = WcColors.taskColor(task.name)
+
+            val itemRow = LinearLayout(this)
+            itemRow.orientation = LinearLayout.HORIZONTAL
+            itemRow.gravity = Gravity.TOP
+            itemRow.layoutParams = lpMatch().apply { bottomMargin = dp(8) }
+
+            val dot = View(this)
+            dot.background = bgRounded(accent, 999f)
+            val dotLp = LinearLayout.LayoutParams(dp(10), dp(10))
+            dotLp.topMargin = dp(18)
+            itemRow.addView(dot, dotLp)
+
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setPadding(dp(12), dp(10), dp(12), dp(10))
+            card.background = bgRounded(if (isNow) WcColors.TPR.bg else WcColors.PANEL, 16f)
+            if (task.name == "휴게" && !isNow) card.alpha = 0.75f
+            card.isClickable = true
+            card.setOnClickListener { showTaskDetailDialog(ds, idx) }
+            val cardLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            cardLp.marginStart = dp(8)
+            itemRow.addView(card, cardLp)
+
+            val topRow = LinearLayout(this)
+            topRow.orientation = LinearLayout.HORIZONTAL
+            topRow.gravity = Gravity.CENTER_VERTICAL
+            topRow.addView(makeText(task.time, 12.5f, WcColors.TEXT, true))
+
+            val nameTv = makeText(task.name, 15f, WcColors.TEXT, true)
+            val nameLp = lpWrap()
+            nameLp.marginStart = dp(6)
+            topRow.addView(nameTv, nameLp)
+
+            val category = WcColors.taskCategory(task.name)
+            if (category != null) {
+                val cat = makeText(category, 10.5f, WcColors.DIM, true)
+                cat.setPadding(dp(6), dp(2), dp(6), dp(2))
+                cat.background = bgRounded(WcColors.WHITE, 999f)
+                cat.isSingleLine = true
+                val catLp = lpWrap()
+                catLp.marginStart = dp(6)
+                topRow.addView(cat, catLp)
+            }
+
+            if (isNow) {
+                topRow.addView(makePill("지금", Color.WHITE, WcColors.TPR.solid, dp(6)))
+            } else if (isNextTask) {
+                topRow.addView(makePill("다음", Color.WHITE, WcColors.NAVY, dp(6)))
+            } else if (isNextNextTask) {
+                val nn = makeText("그다음", 10.5f, WcColors.NAVY, true)
+                nn.setPadding(dp(6), dp(2), dp(6), dp(2))
+                nn.background = bgRounded(WcColors.WHITE, 999f, WcColors.BORDER, 1f)
+                nn.isSingleLine = true
+                val lp = lpWrap()
+                lp.marginStart = dp(6)
+                topRow.addView(nn, lp)
+            }
+
+            val spacer = View(this)
+            topRow.addView(spacer, LinearLayout.LayoutParams(0, dp(1), 1f))
+
+            val dur = WorkCalendarLogic.durationText(task.time)
+            val durTv = makeText(if (dur.isNotEmpty()) "$dur ›" else "›", 12f, WcColors.DIM, true)
+            val durLp = lpWrap()
+            durLp.marginStart = dp(6)
+            topRow.addView(durTv, durLp)
+            card.addView(topRow, lpMatch())
+
+            if (!WorkCalendarLogic.isMeeting(task.name) && coworkerTaskCount > 0) {
+                val mates = WorkCalendarLogic.taskMates(task, coworkers, prefs().myName)
+                val label = "같이 ${task.name}"
+                val ssb = SpannableStringBuilder()
+                ssb.append(label)
+                ssb.setSpan(ForegroundColorSpan(accent), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                ssb.setSpan(StyleSpan(Typeface.BOLD), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val tail = if (mates.isEmpty()) " 하는 동료 없음" else " · ${WorkCalendarLogic.taskMatesDisplay(mates)}"
+                ssb.append(tail)
+                ssb.setSpan(ForegroundColorSpan(WcColors.DIM), label.length, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val matesTv = makeText(ssb, 12.5f, WcColors.DIM, true)
+                matesTv.setLineSpacing(0f, 1.2f)
+                matesTv.layoutParams = lpMatch().apply { topMargin = dp(5) }
+                card.addView(matesTv)
+            }
+
+            body.addView(itemRow)
+        }
+    }
+
+    private fun showTaskDetailDialog(ds: String, taskIdx: Int) {
+        val day = repo.getDay(ds) ?: return
+        val task = day.tasks.getOrNull(taskIdx) ?: return
+        val isToday = ds == today.toString()
+        val nowHM = WorkCalendarLogic.nowHM()
+        val status = if (isToday) WorkCalendarLogic.taskStatus(day.tasks, nowHM) else WorkCalendarLogic.DayTaskStatus()
+        val statusLabel: String? = when {
+            isToday && status.current != null && status.current.time == task.time && status.current.name == task.name -> "지금"
+            isToday && status.next != null && status.next.time == task.time && status.next.name == task.name -> "다음"
+            isToday && status.nextNext != null && status.nextNext.time == task.time && status.nextNext.name == task.name -> "그다음"
+            else -> null
+        }
+        val hasCoworkerTaskInfo = day.coworkers.any { it.tasks.isNotEmpty() }
+        val meeting = WorkCalendarLogic.isMeeting(task.name)
+        val mates: List<TaskMate>? =
+            if (meeting) null
+            else if (hasCoworkerTaskInfo) WorkCalendarLogic.taskMates(task, day.coworkers, prefs().myName)
+            else null
+        val accent = WcColors.taskColor(task.name)
+        val category = WcColors.taskCategory(task.name)
+
+        val (dialog, root) = newSheet(false)
+        root.addView(makeText(WorkCalendarLogic.dateTitle(ds), 13f, WcColors.DIM, true))
+
+        val headRow = LinearLayout(this)
+        headRow.orientation = LinearLayout.HORIZONTAL
+        headRow.gravity = Gravity.TOP
+        headRow.layoutParams = lpMatch().apply { topMargin = dp(4) }
+        val headLeft = LinearLayout(this)
+        headLeft.orientation = LinearLayout.VERTICAL
+        headRow.addView(headLeft, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val h3 = LinearLayout(this)
+        h3.orientation = LinearLayout.HORIZONTAL
+        h3.gravity = Gravity.CENTER_VERTICAL
+        val dot = View(this)
+        dot.background = bgRounded(accent, 999f)
+        h3.addView(dot, LinearLayout.LayoutParams(dp(12), dp(12)))
+        val titleTv = makeText(task.name, 22f, WcColors.TEXT, true)
+        val titleLp = lpWrap()
+        titleLp.marginStart = dp(6)
+        h3.addView(titleTv, titleLp)
+        if (category != null) {
+            val catTv = makeText(category, 11.5f, WcColors.DIM, true)
+            catTv.setPadding(dp(7), dp(2), dp(7), dp(2))
+            catTv.background = bgRounded(WcColors.PANEL, 999f)
+            catTv.isSingleLine = true
+            val lp = lpWrap()
+            lp.marginStart = dp(6)
+            h3.addView(catTv, lp)
+        }
+        if (statusLabel != null) {
+            val st = makeText(statusLabel, 11.5f, Color.WHITE, true)
+            st.setPadding(dp(7), dp(2), dp(7), dp(2))
+            st.background = bgRounded(WcColors.NAVY, 999f)
+            st.isSingleLine = true
+            val lp = lpWrap()
+            lp.marginStart = dp(6)
+            h3.addView(st, lp)
+        }
+        headLeft.addView(h3)
+
+        val timeLine = LinearLayout(this)
+        timeLine.orientation = LinearLayout.HORIZONTAL
+        timeLine.gravity = Gravity.CENTER_VERTICAL
+        timeLine.addView(makeText(task.time, 18f, WcColors.TEXT, true))
+        val dur = WorkCalendarLogic.durationText(task.time)
+        if (dur.isNotEmpty()) {
+            val d = makeText(dur, 14f, WcColors.DIM, true)
+            val lp = lpWrap()
+            lp.marginStart = dp(8)
+            timeLine.addView(d, lp)
+        }
+        headLeft.addView(timeLine, lpMatch().apply { topMargin = dp(3) })
+
+        val close = makeText("✕", 18f, WcColors.TEXT, true)
+        close.gravity = Gravity.CENTER
+        close.background = bgRounded(WcColors.PANEL, 999f)
+        close.setOnClickListener { dialog.dismiss() }
+        headRow.addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(headRow)
+
+        if (mates != null) {
+            val matesHeading = LinearLayout(this)
+            matesHeading.orientation = LinearLayout.HORIZONTAL
+            matesHeading.gravity = Gravity.CENTER_VERTICAL
+            matesHeading.layoutParams = lpMatch().apply { topMargin = dp(16) }
+            matesHeading.addView(makeText("같이 ${task.name}", 16f, accent, true))
+            val cnt = makeText("${mates.size}명", 13f, WcColors.DIM, true)
+            val lp = lpWrap()
+            lp.marginStart = dp(6)
+            matesHeading.addView(cnt, lp)
+            root.addView(matesHeading)
+
+            if (mates.isEmpty()) {
+                val empty = makeText("이 시간대에 같이 ${task.name} 하는 동료가 없어요.", 14f, WcColors.DIM, true)
+                empty.setPadding(dp(16), dp(14), dp(16), dp(14))
+                empty.background = bgRounded(WcColors.PANEL, 16f)
+                root.addView(empty, lpMatch().apply { topMargin = dp(8) })
+            } else {
+                root.addView(
+                    makeText("이름을 누르면 그 직원 상세 근무를 볼 수 있어요.", 12f, WcColors.DIM, true),
+                    lpMatch().apply { topMargin = dp(4) }
+                )
+                for (mate in mates) {
+                    val card = LinearLayout(this)
+                    card.orientation = LinearLayout.VERTICAL
+                    card.setPadding(dp(14), dp(11), dp(14), dp(11))
+                    card.background = bgRounded(WcColors.PANEL, 16f)
+                    card.isClickable = true
+                    card.setOnClickListener { showCoworkerDetailDialog(ds, mate.name) }
+
+                    val nameRow = LinearLayout(this)
+                    nameRow.orientation = LinearLayout.HORIZONTAL
+                    nameRow.gravity = Gravity.CENTER_VERTICAL
+                    nameRow.addView(makeText(mate.name, 15f, WcColors.TEXT, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    nameRow.addView(makeText("›", 15f, WcColors.DIM, true))
+                    card.addView(nameRow, lpMatch())
+
+                    card.addView(
+                        makeText("${task.name} ${mate.ranges.joinToString(", ")}", 13f, WcColors.TEXT, true),
+                        lpMatch().apply { topMargin = dp(3) }
+                    )
+
+                    val overlaps = WorkCalendarLogic.overlapRanges(task, mate)
+                    if (overlaps.isNotEmpty()) {
+                        val overlapText = overlaps.joinToString(", ") { o ->
+                            val mins = (WorkCalendarLogic.toMin(o.end) ?: 0) - (WorkCalendarLogic.toMin(o.start) ?: 0)
+                            "${o.start}~${o.end} (${WorkCalendarLogic.minutesText(mins)})"
+                        }
+                        card.addView(
+                            makeText("나와 겹치는 시간 $overlapText", 13f, WcColors.DIM, true),
+                            lpMatch().apply { topMargin = dp(3) }
+                        )
+                    }
+                    root.addView(card, lpMatch().apply { topMargin = dp(8) })
+                }
+            }
+        } else if (!meeting && !hasCoworkerTaskInfo) {
+            val note = makeText(
+                "이 날은 동료 시간대 업무 정보가 없어요. 데일리태스크 엑셀을 첨부하면 같이 하는 동료를 보여줘요.",
+                14f, WcColors.DIM, true
+            )
+            note.setPadding(dp(16), dp(14), dp(16), dp(14))
+            note.background = bgRounded(WcColors.PANEL, 16f)
+            root.addView(note, lpMatch().apply { topMargin = dp(16) })
+        }
+
+        val closeBtn = makeText("닫기", 16f, Color.WHITE, true)
+        closeBtn.gravity = Gravity.CENTER
+        closeBtn.setPadding(0, dp(13), 0, dp(13))
+        closeBtn.background = bgRounded(WcColors.NAVY, 16f)
+        closeBtn.setOnClickListener { dialog.dismiss() }
+        root.addView(closeBtn, lpMatch().apply { topMargin = dp(18) })
+
+        dialog.show()
+    }
+
+    // ── 탭 2: 같이 근무 ──
+
+    private fun buildCoworkersTab(body: LinearLayout, ds: String, day: DayInfo?) {
+        val coworkers = day?.coworkers ?: emptyList()
+        if (coworkers.isEmpty()) {
+            val empty = makeText("이 날은 같이 근무하는 사람 명단이 없어요.", 14f, WcColors.DIM, false)
+            empty.gravity = Gravity.CENTER
+            empty.setPadding(dp(16), dp(18), dp(16), dp(18))
+            empty.background = bgRounded(WcColors.PANEL, 16f)
+            body.addView(empty, lpMatch())
+            return
+        }
+        body.addView(makeText("직원 이름을 누르면 그 직원 상세 근무를 볼 수 있어요.", 12f, WcColors.DIM, true))
+
+        val order = ArrayList<String>()
+        order.addAll(WorkCalendarLogic.GROUPS)
+        for (c in coworkers) {
+            if (!order.contains(c.group)) order.add(c.group)
+        }
+
+        for (group in order) {
+            val members = coworkers.filter { it.group == group }
+            if (members.isEmpty()) continue
+            val label = WorkCalendarLogic.groupLabel(group)
+
+            val block = LinearLayout(this)
+            block.orientation = LinearLayout.VERTICAL
+            block.layoutParams = lpMatch().apply { topMargin = dp(14) }
+
+            val head = LinearLayout(this)
+            head.orientation = LinearLayout.HORIZONTAL
+            head.gravity = Gravity.CENTER_VERTICAL
+            val badge = makeText(label, 13.5f, Color.WHITE, true)
+            badge.setPadding(dp(8), dp(3), dp(8), dp(3))
+            badge.background = bgRounded(WcColors.groupColor(group), 8f)
+            badge.isSingleLine = true
+            head.addView(badge)
+            val cnt = makeText("${members.size}명", 13.5f, WcColors.DIM, true)
+            val lp = lpWrap()
+            lp.marginStart = dp(8)
+            head.addView(cnt, lp)
+            block.addView(head, lpMatch())
+
+            val chipGroup = ChipGroup(this)
+            chipGroup.setChipSpacingHorizontal(dp(6))
+            chipGroup.setChipSpacingVertical(dp(6))
+            chipGroup.layoutParams = lpMatch().apply { topMargin = dp(8) }
+
+            for (c in members) {
+                val me = WorkCalendarLogic.isMeName(c.name, prefs().myName)
+                val chip = Chip(this)
+                chip.isCheckable = false
+                chip.setChipStrokeWidth(0f)
+                chip.setChipBackgroundColor(ColorStateList.valueOf(if (me) WcColors.NAVY else WcColors.PANEL))
+                chip.setChipStartPadding(dp(12).toFloat())
+                chip.setChipEndPadding(dp(12).toFloat())
+                chip.setTextStartPadding(0f)
+                chip.setTextEndPadding(0f)
+                chip.setChipMinHeight(dp(32).toFloat())
+
+                val ssb = SpannableStringBuilder()
+                val nameText = c.name + if (me) " (나)" else ""
+                ssb.append(nameText)
+                ssb.setSpan(StyleSpan(Typeface.BOLD), 0, nameText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val infoStart = ssb.length
+                ssb.append(" ${c.shift} ${c.time}")
+                if (!me) ssb.append(" ›")
+                ssb.setSpan(
+                    ForegroundColorSpan(if (me) Color.WHITE else WcColors.TEXT),
+                    0, nameText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                ssb.setSpan(
+                    ForegroundColorSpan(if (me) Color.WHITE else WcColors.DIM),
+                    infoStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                ssb.setSpan(RelativeSizeSpan(0.92f), infoStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                chip.text = ssb
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                chip.setTextColor(if (me) Color.WHITE else WcColors.TEXT)
+                if (me) {
+                    chip.isClickable = false
+                    chip.isFocusable = false
+                } else {
+                    chip.setOnClickListener { showCoworkerDetailDialog(ds, c.name) }
+                }
+                chipGroup.addView(chip)
+            }
+            block.addView(chipGroup)
+            body.addView(block)
+        }
+    }
+
+    // ── 탭 3: 구분·시간 수정 ──
+
+    private fun buildEditTab(
+        body: LinearLayout,
+        dialog: BottomSheetDialog,
+        root: LinearLayout,
+        ds: String,
+        day: DayInfo?,
+        pendingKind: String?
+    ) {
+        val selectedKind = pendingKind ?: day?.type?.ifBlank { "근무" } ?: "근무"
+        val dayRange = if (day != null && WorkCalendarLogic.isWork(day.type)) WorkCalendarLogic.rangeStartEnd(day.time) else null
+        val startTime = dayRange?.start ?: "11:30"
+        val endTime = dayRange?.end ?: "20:30"
+        renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime)
+    }
+
+    private fun renderEditTabContent(
+        body: LinearLayout,
+        dialog: BottomSheetDialog,
+        root: LinearLayout,
+        ds: String,
+        day: DayInfo?,
+        selectedKind: String,
+        startTime: String,
+        endTime: String
+    ) {
+        body.removeAllViews()
+
+        // 8개 구분 칩 (4 × 2)
+        WorkCalendarLogic.KINDS.chunked(4).forEachIndexed { rowIdx, rowKinds ->
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.layoutParams = lpMatch().apply { topMargin = if (rowIdx == 0) 0 else dp(6) }
+            for ((colIdx, kind) in rowKinds.withIndex()) {
+                val kc = WcColors.kind(kind)
+                val selected = kind == selectedKind
+                val chip = TextView(this)
+                chip.text = WorkStyle.displayLabel(kind)
+                chip.gravity = Gravity.CENTER
+                chip.isSingleLine = false
+                chip.maxLines = 2
+                chip.includeFontPadding = false
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                chip.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                chip.setTextColor(if (selected) Color.WHITE else kc.text)
+                chip.background = if (selected) bgRounded(kc.solid, 16f) else bgRounded(kc.bg, 16f)
+                chip.setAutoSizeTextTypeUniformWithConfiguration(7, 13, 1, TypedValue.COMPLEX_UNIT_SP)
+                val lp = LinearLayout.LayoutParams(0, dp(44), 1f)
+                lp.marginStart = if (colIdx == 0) 0 else dp(6)
+                chip.layoutParams = lp
+                chip.setOnClickListener {
+                    if (kind != selectedKind) {
+                        renderEditTabContent(body, dialog, root, ds, day, kind, startTime, endTime)
+                    }
+                }
+                row.addView(chip)
+            }
+            body.addView(row)
+        }
+
+        if (selectedKind == "특근") {
+            val spLabel = WorkStyle.displayLabel("특근")
+            val spEuRo = euroRo(spLabel)
+            val msg = if (day != null && WorkCalendarLogic.isWork(day.type)) {
+                "${spEuRo} 바꿔도 근무 시간은 그대로예요. 구분만 ${spEuRo} 바뀌고, 저장하면 원래 스케줄로 되돌릴 수 있어요."
+            } else {
+                "${spLabel} 시간을 골라 저장해 주세요. 저장하면 원래 스케줄로 되돌릴 수 있어요."
+            }
+            body.addView(makePanelText(msg, dp(12)))
+        }
+
+        val origText = WorkCalendarLogic.originalText(day)
+        if (origText != null && day != null) {
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            box.setPadding(dp(16), dp(12), dp(16), dp(12))
+            box.background = bgRounded(WcColors.PANEL, 16f)
+            box.layoutParams = lpMatch().apply { topMargin = dp(12) }
+            box.addView(makeText("원래 스케줄: $origText", 14f, WcColors.TEXT, true))
+            val revertLabel = if (day.type == "연차" || day.type == "병가") "↩ ${WorkStyle.displayLabel(day.type)} 취소·되돌리기" else "↩ 되돌리기"
+            val revertBtn = makeText(revertLabel, 13f, Color.WHITE, true)
+            revertBtn.gravity = Gravity.CENTER
+            revertBtn.setPadding(dp(14), dp(7), dp(14), dp(7))
+            revertBtn.background = bgRounded(WcColors.NAVY, 999f)
+            revertBtn.setOnClickListener { revertDayFromDialog(ds, dialog) }
+            box.addView(revertBtn, lpWrap().apply { topMargin = dp(8) })
+            body.addView(box)
+        }
+
+        if ((selectedKind == "연차" || selectedKind == "병가") && day?.type != selectedKind) {
+            body.addView(
+                makePanelText(
+                    "${selectedKind}를 쓰면 그날은 OFF처럼 하루종일로 표시돼요. 원래 스케줄은 저장해 두니, 취소하면 그대로 되돌릴 수 있어요.",
+                    dp(12)
+                )
+            )
+        }
+
+        if (WorkCalendarLogic.isWork(selectedKind)) {
+            val quickRow = LinearLayout(this)
+            quickRow.orientation = LinearLayout.HORIZONTAL
+            quickRow.layoutParams = lpMatch().apply { topMargin = dp(16) }
+            for ((idx, pair) in WorkCalendarLogic.QUICK_TIMES.withIndex()) {
+                val qs = pair.first
+                val qe = pair.second
+                val selected = startTime == qs && endTime == qe
+                val qb = makeText("$qs~$qe", 14f, if (selected) Color.WHITE else WcColors.TEXT, true)
+                qb.gravity = Gravity.CENTER
+                qb.setPadding(dp(14), dp(8), dp(14), dp(8))
+                qb.background = if (selected) bgRounded(WcColors.NAVY, 999f) else bgRounded(WcColors.PANEL, 999f)
+                qb.setOnClickListener {
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, qs, qe)
+                }
+                val lp = lpWrap()
+                lp.marginStart = if (idx == 0) 0 else dp(8)
+                quickRow.addView(qb, lp)
+            }
+            body.addView(quickRow)
+
+            val timeRow = LinearLayout(this)
+            timeRow.orientation = LinearLayout.HORIZONTAL
+            timeRow.layoutParams = lpMatch().apply { topMargin = dp(14) }
+            timeRow.addView(
+                makeTimeField("시작 시간", startTime) { newValue ->
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, newValue, endTime)
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            val endLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            endLp.marginStart = dp(12)
+            timeRow.addView(
+                makeTimeField("종료 시간", endTime) { newValue ->
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, newValue)
+                },
+                endLp
+            )
+            body.addView(timeRow)
+        }
+
+        val isAllDay = !WorkCalendarLogic.isWork(selectedKind)
+        val saveBtn = makeText("저장", 16f, Color.WHITE, true)
+        saveBtn.gravity = Gravity.CENTER
+        saveBtn.setPadding(0, dp(14), 0, dp(14))
+        saveBtn.background = bgRounded(WcColors.NAVY, 16f)
+        saveBtn.setOnClickListener {
+            if (!isAllDay) {
+                if (startTime.isBlank() || endTime.isBlank()) {
+                    toast("시작 시간과 종료 시간을 입력해 주세요.")
+                    return@setOnClickListener
+                }
+                if (endTime <= startTime) {
+                    toast("종료 시간은 시작 시간보다 뒤여야 해요.")
+                    return@setOnClickListener
+                }
+            }
+            val newTime = if (isAllDay) "하루종일" else "$startTime~$endTime"
+            val prev = repo.getDay(ds)
+            val original = prev?.original
+            val updated = (prev ?: DayInfo()).copy(type = selectedKind, time = newTime, original = original, userEdited = true)
+            repo.upsertDay(ds, updated)
+            dialog.dismiss()
+            renderAll()
+            updateWidgets()
+            toast("${WorkCalendarLogic.dateTitle(ds)} 일정을 ${WorkCalendarLogic.shiftText(selectedKind, newTime)}로 저장했어요.")
+        }
+        body.addView(saveBtn, lpMatch().apply { topMargin = dp(20) })
+
+        if (day != null) {
+            val deleteBtn = makeText("이 날짜 일정 지우기", 14f, WcColors.SUN, true)
+            deleteBtn.gravity = Gravity.CENTER
+            deleteBtn.setPadding(0, dp(12), 0, dp(12))
+            deleteBtn.setOnClickListener {
+                repo.deleteDay(ds)
+                dialog.dismiss()
+                renderAll()
+                updateWidgets()
+                toast("${WorkCalendarLogic.dateTitle(ds)} 일정을 지웠어요.")
+            }
+            body.addView(deleteBtn, lpMatch().apply { topMargin = dp(6) })
+        }
+    }
+
+    // ── 동료 상세 ──
+
+    private fun showCoworkerDetailDialog(ds: String, name: String) {
+        val day = repo.getDay(ds) ?: return
+        val coworker = day.coworkers.firstOrNull { it.name == name }
+            ?: day.coworkers.firstOrNull { stripParens(it.name) == stripParens(name) }
+            ?: return
+        val personTasks = coworker.tasks.sortedBy { t ->
+            WorkCalendarLogic.toMin(WorkCalendarLogic.rangeParts(t.time).getOrNull(0)) ?: 9999
+        }
+        val myRange = if (WorkCalendarLogic.isWork(day.type)) WorkCalendarLogic.rangeStartEnd(day.time) else null
+        val cowRange = WorkCalendarLogic.rangeStartEnd(coworker.time)
+        val shiftOverlap = if (myRange != null && cowRange != null) WorkCalendarLogic.intersect(myRange, cowRange) else null
+        val isToday = ds == today.toString()
+        val nowHM = WorkCalendarLogic.nowHM()
+        val statusLabel: String? = if (isToday && cowRange != null) {
+            when {
+                nowHM < cowRange.start -> "근무 전"
+                nowHM < cowRange.end -> "지금 근무 중"
+                else -> "근무 끝"
+            }
+        } else null
+
+        // 내 업무와 겹치는 같은 이름 업무 (title별로 합치기)
+        val shared = ArrayList<Pair<String, TimeRange>>()
+        for (pt in personTasks) {
+            if (WorkCalendarLogic.isMeeting(pt.name)) continue
+            val pr = WorkCalendarLogic.rangeStartEnd(pt.time) ?: continue
+            for (mt in day.tasks) {
+                if (WorkCalendarLogic.isMeeting(mt.name)) continue
+                if (pt.name.trim().uppercase(Locale.KOREA) != mt.name.trim().uppercase(Locale.KOREA)) continue
+                val mr = WorkCalendarLogic.rangeStartEnd(mt.time) ?: continue
+                val inter = WorkCalendarLogic.intersect(pr, mr) ?: continue
+                shared.add(pt.name to inter)
+            }
+        }
+        shared.sortWith(compareBy<Pair<String, TimeRange>> { it.second.start }.thenBy { it.first })
+        val merged = ArrayList<Pair<String, TimeRange>>()
+        for (item in shared) {
+            val last = merged.lastOrNull()
+            if (last != null && last.first == item.first && last.second.end >= item.second.start) {
+                val newEnd = if (item.second.end > last.second.end) item.second.end else last.second.end
+                merged[merged.size - 1] = last.first to TimeRange(last.second.start, newEnd)
+            } else {
+                merged.add(item)
+            }
+        }
+        var totalSharedMin = 0
+        for (pair in merged) {
+            val r = pair.second
+            totalSharedMin += (WorkCalendarLogic.toMin(r.end) ?: 0) - (WorkCalendarLogic.toMin(r.start) ?: 0)
+        }
+
+        val (dialog, root) = newSheet(false)
+        root.addView(makeText(WorkCalendarLogic.dateTitle(ds), 13f, WcColors.DIM, true))
+
+        val topRow = LinearLayout(this)
+        topRow.orientation = LinearLayout.HORIZONTAL
+        topRow.gravity = Gravity.TOP
+        topRow.layoutParams = lpMatch().apply { topMargin = dp(4) }
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        topRow.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val nameRow = LinearLayout(this)
+        nameRow.orientation = LinearLayout.HORIZONTAL
+        nameRow.gravity = Gravity.CENTER_VERTICAL
+        nameRow.addView(makeText(coworker.name, 22f, WcColors.TEXT, true))
+        val groupLabel = WorkCalendarLogic.groupLabel(coworker.group)
+        if (groupLabel.isNotBlank()) {
+            val gb = makeText(groupLabel, 12f, Color.WHITE, true)
+            gb.setPadding(dp(7), dp(2), dp(7), dp(2))
+            gb.background = bgRounded(WcColors.groupColor(coworker.group), 999f)
+            gb.isSingleLine = true
+            val lp = lpWrap()
+            lp.marginStart = dp(6)
+            nameRow.addView(gb, lp)
+        }
+        if (coworker.shift.isNotBlank()) {
+            val sb = makeText(coworker.shift, 12f, WcColors.DIM, true)
+            sb.setPadding(dp(7), dp(2), dp(7), dp(2))
+            sb.background = bgRounded(WcColors.PANEL, 999f)
+            sb.isSingleLine = true
+            val lp = lpWrap()
+            lp.marginStart = dp(6)
+            nameRow.addView(sb, lp)
+        }
+        if (statusLabel != null) {
+            val st = makeText(statusLabel, 12f, Color.WHITE, true)
+            st.setPadding(dp(7), dp(2), dp(7), dp(2))
+            st.background = bgRounded(WcColors.NAVY, 999f)
+            st.isSingleLine = true
+            val lp = lpWrap()
+            lp.marginStart = dp(6)
+            nameRow.addView(st, lp)
+        }
+        left.addView(nameRow)
+
+        if (coworker.time.isNotBlank()) {
+            val dur = WorkCalendarLogic.durationText(coworker.time)
+            val timeText = if (dur.isNotEmpty()) "${coworker.time}  $dur" else coworker.time
+            left.addView(makeText(timeText, 18f, WcColors.TEXT, true), lpMatch().apply { topMargin = dp(4) })
+        } else {
+            left.addView(
+                makeText("이 날 근무 시간 정보가 없어요.", 14f, WcColors.DIM, true),
+                lpMatch().apply { topMargin = dp(4) }
+            )
+        }
+
+        val close = makeText("✕", 18f, WcColors.TEXT, true)
+        close.gravity = Gravity.CENTER
+        close.background = bgRounded(WcColors.PANEL, 999f)
+        close.setOnClickListener { dialog.dismiss() }
+        topRow.addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(topRow)
+
+        // 나와 겹치는 시간
+        val overlapBox = LinearLayout(this)
+        overlapBox.orientation = LinearLayout.VERTICAL
+        overlapBox.setPadding(dp(14), dp(12), dp(14), dp(12))
+        overlapBox.background = bgRounded(WcColors.TPR.bg, 16f)
+        overlapBox.layoutParams = lpMatch().apply { topMargin = dp(16) }
+        overlapBox.addView(makeText("나와 겹치는 시간", 15f, WcColors.NAVY, true))
+
+        if (shiftOverlap != null) {
+            val mins = (WorkCalendarLogic.toMin(shiftOverlap.end) ?: 0) - (WorkCalendarLogic.toMin(shiftOverlap.start) ?: 0)
+            overlapBox.addView(
+                makeText(
+                    "${shiftOverlap.start}~${shiftOverlap.end} (${WorkCalendarLogic.minutesText(mins)})",
+                    15f, WcColors.NAVY, true
+                ),
+                lpMatch().apply { topMargin = dp(2) }
+            )
+        } else {
+            val msg = if (myRange != null && cowRange != null) "이 날은 근무 시간이 겹치지 않아요." else "이 날은 내 근무가 없어요."
+            overlapBox.addView(makeText(msg, 13.5f, WcColors.NAVY, true), lpMatch().apply { topMargin = dp(2) })
+        }
+
+        if (merged.isNotEmpty()) {
+            overlapBox.addView(
+                makeText("같이 하는 업무 · 총 ${WorkCalendarLogic.minutesText(totalSharedMin)}", 13.5f, WcColors.NAVY, true),
+                lpMatch().apply { topMargin = dp(6) }
+            )
+            for (pair in merged) {
+                val title = pair.first
+                val range = pair.second
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.layoutParams = lpMatch().apply { topMargin = dp(3) }
+                val dot = View(this)
+                dot.background = bgRounded(WcColors.taskColor(title), 999f)
+                row.addView(dot, LinearLayout.LayoutParams(dp(9), dp(9)))
+                val mins = (WorkCalendarLogic.toMin(range.end) ?: 0) - (WorkCalendarLogic.toMin(range.start) ?: 0)
+                val t = makeText(
+                    "같이 $title  ${range.start}~${range.end} (${WorkCalendarLogic.minutesText(mins)})",
+                    13.5f, WcColors.NAVY, true
+                )
+                val lp = lpWrap()
+                lp.marginStart = dp(6)
+                row.addView(t, lp)
+                overlapBox.addView(row)
+            }
+        } else if (personTasks.isNotEmpty() && day.tasks.isNotEmpty()) {
+            overlapBox.addView(
+                makeText("같이 하는 업무는 없어요.", 13.5f, WcColors.NAVY, true),
+                lpMatch().apply { topMargin = dp(6) }
+            )
+        }
+        root.addView(overlapBox)
+
+        // 시간대별 업무
+        val taskHeading = LinearLayout(this)
+        taskHeading.orientation = LinearLayout.HORIZONTAL
+        taskHeading.gravity = Gravity.CENTER_VERTICAL
+        taskHeading.layoutParams = lpMatch().apply { topMargin = dp(16) }
+        taskHeading.addView(makeText("시간대별 업무", 15f, WcColors.TEXT, true))
+        if (personTasks.isNotEmpty()) {
+            val cnt = makeText("${personTasks.size}개", 13f, WcColors.DIM, true)
+            val lp = lpWrap()
+            lp.marginStart = dp(6)
+            taskHeading.addView(cnt, lp)
+        }
+        root.addView(taskHeading)
+
+        if (personTasks.isEmpty()) {
+            val empty = makeText(
+                "이 날은 이 직원의 시간대별 업무 정보가 없어요. 데일리태스크 엑셀을 첨부하면 볼 수 있어요.",
+                14f, WcColors.DIM, true
+            )
+            empty.setPadding(dp(16), dp(14), dp(16), dp(14))
+            empty.background = bgRounded(WcColors.PANEL, 16f)
+            root.addView(empty, lpMatch().apply { topMargin = dp(8) })
+        } else {
+            for (pt in personTasks) {
+                val pr = WorkCalendarLogic.rangeStartEnd(pt.time)
+                val isNow = isToday && pr != null && pr.start <= nowHM && nowHM < pr.end
+                val accent = WcColors.taskColor(pt.name)
+
+                val overlapsMyTasks = ArrayList<TimeRange>()
+                if (!WorkCalendarLogic.isMeeting(pt.name) && pr != null) {
+                    for (mt in day.tasks) {
+                        if (WorkCalendarLogic.isMeeting(mt.name)) continue
+                        if (pt.name.trim().uppercase(Locale.KOREA) != mt.name.trim().uppercase(Locale.KOREA)) continue
+                        val mr = WorkCalendarLogic.rangeStartEnd(mt.time) ?: continue
+                        val inter = WorkCalendarLogic.intersect(pr, mr) ?: continue
+                        overlapsMyTasks.add(inter)
+                    }
+                }
+
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.TOP
+                row.layoutParams = lpMatch().apply { topMargin = dp(6) }
+                val dot = View(this)
+                dot.background = bgRounded(accent, 999f)
+                val dlp = LinearLayout.LayoutParams(dp(10), dp(10))
+                dlp.topMargin = dp(16)
+                row.addView(dot, dlp)
+
+                val card = LinearLayout(this)
+                card.orientation = LinearLayout.VERTICAL
+                card.setPadding(dp(12), dp(10), dp(12), dp(10))
+                card.background = bgRounded(if (isNow) WcColors.TPR.bg else WcColors.PANEL, 16f)
+                val clp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                clp.marginStart = dp(8)
+                row.addView(card, clp)
+
+                val top = LinearLayout(this)
+                top.orientation = LinearLayout.HORIZONTAL
+                top.gravity = Gravity.CENTER_VERTICAL
+                top.addView(makeText(pt.time, 12.5f, WcColors.TEXT, true))
+                val titleTv = makeText(pt.name, 15f, WcColors.TEXT, true)
+                val lp = lpWrap()
+                lp.marginStart = dp(6)
+                top.addView(titleTv, lp)
+                val cat = WcColors.taskCategory(pt.name)
+                if (cat != null) {
+                    val catTv = makeText(cat, 10.5f, WcColors.DIM, true)
+                    catTv.setPadding(dp(6), dp(2), dp(6), dp(2))
+                    catTv.background = bgRounded(WcColors.WHITE, 999f)
+                    val cl = lpWrap()
+                    cl.marginStart = dp(6)
+                    top.addView(catTv, cl)
+                }
+                if (isNow) {
+                    top.addView(makePill("지금", Color.WHITE, WcColors.TPR.solid, dp(6)))
+                }
+                if (overlapsMyTasks.isNotEmpty()) {
+                    top.addView(makePill("나와 같이", Color.WHITE, accent, dp(6)))
+                }
+                card.addView(top, lpMatch())
+
+                if (overlapsMyTasks.isNotEmpty()) {
+                    val ranges = overlapsMyTasks.joinToString(", ") { "${it.start}~${it.end}" }
+                    card.addView(
+                        makeText("같이 ${pt.name} · $ranges", 12.5f, accent, true),
+                        lpMatch().apply { topMargin = dp(4) }
+                    )
+                }
+                root.addView(row)
+            }
+        }
+
+        val closeBtn = makeText("닫기", 16f, Color.WHITE, true)
+        closeBtn.gravity = Gravity.CENTER
+        closeBtn.setPadding(0, dp(13), 0, dp(13))
+        closeBtn.background = bgRounded(WcColors.NAVY, 16f)
+        closeBtn.setOnClickListener { dialog.dismiss() }
+        root.addView(closeBtn, lpMatch().apply { topMargin = dp(18) })
+
+        dialog.show()
+    }
+
+    private fun stripParens(value: String): String =
+        value.replace(Regex("\\(.*?\\)"), "").trim()
+
+    // ── 날짜 목록 모달 (배지 클릭) ──
+
+    private fun showDateListModal(kind: String) {
+        val (dialog, root) = createSheet()
+        renderDateListModalContent(dialog, root, kind)
+        dialog.show()
+    }
+
+    private fun renderDateListModalContent(dialog: BottomSheetDialog, root: LinearLayout, kind: String) {
+        root.removeAllViews()
+        val prefix = WorkCalendarLogic.monthPrefix(viewYear, viewMonth)
+        val dates = repo.allDates().filter { ds -> ds.startsWith(prefix) && repo.getDay(ds)?.type == kind }
+        val kc = WcColors.kind(kind)
+        val kindLabel = WorkStyle.displayLabel(kind)
+
+        val headRow = LinearLayout(this)
+        headRow.orientation = LinearLayout.HORIZONTAL
+        headRow.gravity = Gravity.CENTER_VERTICAL
+        headRow.addView(makeText("${viewYear}년 ${viewMonth}월", 20f, WcColors.TEXT, true))
+        val pill = makeText("${kindLabel} ${dates.size}일", 14f, kc.text, true)
+        pill.setPadding(dp(10), dp(3), dp(10), dp(3))
+        pill.background = bgRounded(kc.bg, 999f)
+        pill.isSingleLine = true
+        val plp = lpWrap()
+        plp.marginStart = dp(8)
+        headRow.addView(pill, plp)
+        val spacer = View(this)
+        headRow.addView(spacer, LinearLayout.LayoutParams(0, dp(1), 1f))
+        val close = makeText("✕", 18f, WcColors.TEXT, true)
+        close.gravity = Gravity.CENTER
+        close.background = bgRounded(WcColors.PANEL, 999f)
+        close.setOnClickListener { dialog.dismiss() }
+        headRow.addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(headRow, lpMatch())
+
+        val subText = when (kind) {
+            "연차" -> "${kindLabel} 사용한 날"
+            "병가" -> "${kindLabel} 사용한 날"
+            "OFF" -> "쉰 날"
+            else -> "${kindLabel}한 날"
+        }
+        root.addView(
+            makeText("$subText" + "이에요. 날짜를 누르면 그날 상세가 떠요.", 14f, WcColors.DIM, true),
+            lpMatch().apply { topMargin = dp(6) }
+        )
+
+        // ── v1.2.3 🏷 표시 이름 변경 (내부 타입 키는 그대로 두고 화면에 보이는 이름만 바꿉니다) ──
+        val labelBox = LinearLayout(this)
+        labelBox.orientation = LinearLayout.VERTICAL
+        labelBox.setPadding(dp(14), dp(12), dp(14), dp(12))
+        labelBox.background = bgRounded(WcColors.PANEL, 18f)
+        labelBox.addView(makeText("🏷 표시 이름", 14f, WcColors.TEXT, true))
+        labelBox.addView(
+            makeText(
+                "달력·배지·위젯에 보이는 이름이에요. 바꿔도 저장된 일정은 그대로예요. (최대 ${UserPrefs.MAX_LABEL_LENGTH}자)",
+                11.5f, WcColors.DIM, true
+            ),
+            lpMatch().apply { topMargin = dp(4) }
+        )
+
+        val hasCustomLabel = prefs().customKindLabel(kind) != null
+        val labelRow = LinearLayout(this)
+        labelRow.orientation = LinearLayout.HORIZONTAL
+        labelRow.gravity = Gravity.CENTER_VERTICAL
+        val labelEdit = EditText(this)
+        labelEdit.setText(if (hasCustomLabel) kindLabel else kind)
+        labelEdit.hint = kind
+        labelEdit.isSingleLine = true
+        labelEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        labelEdit.setTextColor(WcColors.TEXT)
+        labelEdit.setHintTextColor(WcColors.DIM)
+        labelEdit.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        labelEdit.filters = arrayOf(InputFilter.LengthFilter(UserPrefs.MAX_LABEL_LENGTH))
+        labelEdit.background = bgRounded(WcColors.WHITE, 14f, WcColors.BORDER, 1f)
+        labelEdit.setPadding(dp(12), dp(9), dp(12), dp(9))
+        labelRow.addView(labelEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val saveLabelBtn = makeText("저장", 13f, Color.WHITE, true)
+        saveLabelBtn.gravity = Gravity.CENTER
+        saveLabelBtn.setPadding(dp(14), dp(9), dp(14), dp(9))
+        saveLabelBtn.background = bgRounded(WcColors.NAVY, 14f)
+        saveLabelBtn.setOnClickListener {
+            val raw = labelEdit.text.toString().trim()
+            val newLabel = if (raw.isEmpty() || raw == kind) null else raw
+            WorkStyle.setLabel(prefs(), kind, newLabel)
+            renderAll()
+            updateWidgets()
+            renderDateListModalContent(dialog, root, kind)
+            if (newLabel == null) {
+                toast("${kind} 표시 이름을 기본값으로 되돌렸어요.")
+            } else {
+                toast("${kind} 표시 이름을 ${euroRo(WorkStyle.displayLabel(kind))} 바꿨어요.")
+            }
+        }
+        val resetLabelBtn = makeText("기본", 13f, if (hasCustomLabel) WcColors.NAVY else WcColors.DIM, true)
+        resetLabelBtn.gravity = Gravity.CENTER
+        resetLabelBtn.setPadding(dp(12), dp(9), dp(12), dp(9))
+        resetLabelBtn.background = bgRounded(
+            WcColors.WHITE, 14f,
+            if (hasCustomLabel) WcColors.NAVY else WcColors.BORDER,
+            if (hasCustomLabel) 1.5f else 1f
+        )
+        resetLabelBtn.setOnClickListener {
+            if (prefs().customKindLabel(kind) != null) {
+                WorkStyle.setLabel(prefs(), kind, null)
+                renderAll()
+                updateWidgets()
+                renderDateListModalContent(dialog, root, kind)
+                toast("${kind} 표시 이름을 기본값으로 되돌렸어요.")
+            }
+        }
+        val saveLp = lpWrap()
+        saveLp.marginStart = dp(8)
+        labelRow.addView(saveLabelBtn, saveLp)
+        val resetLp = lpWrap()
+        resetLp.marginStart = dp(6)
+        labelRow.addView(resetLabelBtn, resetLp)
+        labelBox.addView(labelRow, lpMatch().apply { topMargin = dp(8) })
+        root.addView(labelBox, lpMatch().apply { topMargin = dp(10) })
+
+        // ── v1.2.3 🎨 색상 변경 (24종 파스텔 프리셋) ──
+        val colorBox = LinearLayout(this)
+        colorBox.orientation = LinearLayout.VERTICAL
+        colorBox.setPadding(dp(14), dp(12), dp(14), dp(12))
+        colorBox.background = bgRounded(WcColors.PANEL, 18f)
+
+        val customColorId = prefs().customKindPreset(kind)
+        val activePresetId = customColorId ?: WcColors.DEFAULT_PRESET_ID[kind]
+        val activePreset = WcColors.preset(activePresetId)
+
+        val colorHead = LinearLayout(this)
+        colorHead.orientation = LinearLayout.HORIZONTAL
+        colorHead.gravity = Gravity.CENTER_VERTICAL
+        val colorTitleCol = LinearLayout(this)
+        colorTitleCol.orientation = LinearLayout.VERTICAL
+        colorTitleCol.addView(makeText("🎨 색상 변경", 14f, WcColors.TEXT, true))
+        colorTitleCol.addView(
+            makeText("지금 색: ${activePreset?.label ?: "기본색"} · 탭하면 바로 바뀌어요", 11.5f, WcColors.DIM, true),
+            lpMatch().apply { topMargin = dp(3) }
+        )
+        colorHead.addView(colorTitleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val resetColorBtn = makeText("기본색", 12f, if (customColorId != null) WcColors.NAVY else WcColors.DIM, true)
+        resetColorBtn.gravity = Gravity.CENTER
+        resetColorBtn.setPadding(dp(12), dp(6), dp(12), dp(6))
+        resetColorBtn.background = bgRounded(
+            WcColors.WHITE, 999f,
+            if (customColorId != null) WcColors.NAVY else WcColors.BORDER,
+            if (customColorId != null) 1.5f else 1f
+        )
+        resetColorBtn.setOnClickListener {
+            if (prefs().customKindPreset(kind) != null) {
+                WorkStyle.selectColor(prefs(), kind, null)
+                renderAll()
+                updateWidgets()
+                renderDateListModalContent(dialog, root, kind)
+                toast("${kind} 색을 기본색으로 되돌렸어요.")
+            }
+        }
+        colorHead.addView(resetColorBtn, lpWrap())
+        colorBox.addView(colorHead, lpMatch())
+
+        val cols = 6
+        WcColors.COLOR_PRESETS.chunked(cols).forEachIndexed { _, chunk ->
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            val rowLp = lpMatch()
+            rowLp.topMargin = dp(8)
+            for ((cIdx, preset) in chunk.withIndex()) {
+                val selected = preset.id == activePresetId
+                val swatch = TextView(this)
+                swatch.text = if (selected) "✓" else ""
+                swatch.gravity = Gravity.CENTER
+                swatch.includeFontPadding = false
+                swatch.setTextColor(preset.colors.text)
+                swatch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                swatch.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                swatch.background = bgRounded(
+                    preset.colors.bg, 12f,
+                    if (selected) preset.colors.solid else WcColors.BORDER,
+                    if (selected) 2.5f else 1f
+                )
+                swatch.contentDescription = preset.label + if (selected) " 선택됨" else ""
+                swatch.setOnClickListener {
+                    if (!selected) {
+                        WorkStyle.selectColor(prefs(), kind, preset.id)
+                        renderAll()
+                        updateWidgets()
+                        renderDateListModalContent(dialog, root, kind)
+                        toast("${kind} 색을 ${euroRo(preset.label)} 바꿨어요.")
+                    }
+                }
+                val cellLp = LinearLayout.LayoutParams(0, dp(38), 1f)
+                if (cIdx > 0) cellLp.marginStart = dp(6)
+                row.addView(swatch, cellLp)
+            }
+            for (cIdx in chunk.size until cols) {
+                val sp = View(this)
+                val cellLp = LinearLayout.LayoutParams(0, dp(38), 1f)
+                if (cIdx > 0) cellLp.marginStart = dp(6)
+                row.addView(sp, cellLp)
+            }
+            colorBox.addView(row, rowLp)
+        }
+        root.addView(colorBox, lpMatch().apply { topMargin = dp(10) })
+
+        if (dates.isEmpty()) {
+            val empty = makeText("${viewMonth}월에는 ${kindLabel} 기록이 없어요.", 14f, WcColors.DIM, true)
+            empty.gravity = Gravity.CENTER
+            empty.setPadding(0, dp(40), 0, dp(40))
+            root.addView(empty, lpMatch().apply { topMargin = dp(8) })
+        } else {
+            val todayStr = today.toString()
+            for ((idx, ds) in dates.withIndex()) {
+                val d = repo.getDay(ds)
+                val holiday = repo.getHoliday(ds)
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(0, dp(12), 0, dp(12))
+                row.isClickable = true
+                row.setOnClickListener {
+                    dialog.dismiss()
+                    showDayDetail(ds)
+                }
+
+                val ssb = SpannableStringBuilder(WorkCalendarLogic.dateTitle(ds))
+                if (!holiday.isNullOrBlank()) {
+                    val hStart = ssb.length
+                    ssb.append(" $holiday")
+                    ssb.setSpan(ForegroundColorSpan(WcColors.SUN), hStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(StyleSpan(Typeface.BOLD), hStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                if (ds == todayStr) {
+                    val tStart = ssb.length
+                    ssb.append("  오늘")
+                    ssb.setSpan(ForegroundColorSpan(WcColors.NAVY), tStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                row.addView(
+                    makeText(ssb, 15f, WcColors.TEXT, true),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
+
+                val timeText = if (d != null && WorkCalendarLogic.isWork(d.type)) d.time else "하루종일"
+                val timePill = makeText(timeText, 13f, kc.text, true)
+                timePill.setPadding(dp(10), dp(4), dp(10), dp(4))
+                timePill.background = bgRounded(kc.bg, 999f)
+                timePill.isSingleLine = true
+                row.addView(timePill, lpWrap())
+                val chev = makeText("›", 15f, WcColors.DIM, true)
+                val clp = lpWrap()
+                clp.marginStart = dp(6)
+                row.addView(chev, clp)
+
+                root.addView(row, lpMatch())
+                if (idx < dates.size - 1) {
+                    val divider = View(this)
+                    divider.setBackgroundColor(WcColors.BORDER)
+                    root.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+                }
+            }
+        }
+    }
+
+    // ── 연차(월차)·병가 모달 ──
+
+    private fun showLeaveModal() {
+        val (dialog, root) = createSheet()
+        renderLeaveModalContent(dialog, root)
+        dialog.show()
+    }
+
+    private fun renderLeaveModalContent(dialog: BottomSheetDialog, root: LinearLayout) {
+        root.removeAllViews()
+        val leave = repo.getLeave()
+        val accruals = WorkCalendarLogic.accruals(leave.firstWorkDate)
+        val annualGrants = WorkCalendarLogic.annualGrants(leave.firstWorkDate)
+        val todayStr = today.toString()
+        val autoAccrued = WorkCalendarLogic.earnedLeave(leave.firstWorkDate, today)
+        val usedList = ArrayList<Pair<String, DayInfo>>()
+        for (ds in repo.allDates()) {
+            val d = repo.getDay(ds) ?: continue
+            if (d.type == "연차" || d.type == "병가") usedList.add(ds to d)
+        }
+
+        val headRow = LinearLayout(this)
+        headRow.orientation = LinearLayout.HORIZONTAL
+        headRow.gravity = Gravity.CENTER_VERTICAL
+        headRow.addView(
+            makeText("연차(월차)·병가", 20f, WcColors.TEXT, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val close = makeText("✕", 18f, WcColors.TEXT, true)
+        close.gravity = Gravity.CENTER
+        close.background = bgRounded(WcColors.PANEL, 999f)
+        close.setOnClickListener { dialog.dismiss() }
+        headRow.addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(headRow, lpMatch())
+
+        val intro = StringBuilder()
+        intro.append("입사 첫 1년은 한 달 개근할 때마다 월차 1일씩 자동으로 발생해요(최대 11일).")
+        if (accruals.size >= 2) {
+            intro.append(" ${WorkCalendarLogic.fullDate(accruals[0])}에 1일, ${WorkCalendarLogic.fullDate(accruals[1])}에 또 1일(총 2일) 식이에요.")
+        }
+        intro.append(" 1년 이상이 되면 이케아코리아 규정대로 1년차 연 20일부터 시작해 매 2년마다 1일씩 늘어나요(최대 25일 · 3년차 21일 · 5년차 22일 · 7년차 23일 · 9년차 24일 · 11년차 25일).")
+        intro.append(" 병가는 1년에 ${leave.sickAllowance}일 주어져요. 날짜를 눌러 구분을 연차·병가로 바꾸면 사용 내역에 바로 반영돼요.")
+        val introTv = makeText(intro.toString(), 14f, WcColors.DIM, false)
+        introTv.setLineSpacing(0f, 1.3f)
+        root.addView(introTv, lpMatch().apply { topMargin = dp(10) })
+
+        val boxText = StringBuilder()
+        val fw = WorkCalendarLogic.parseDate(leave.firstWorkDate)
+        boxText.append("첫 근무일 ${if (fw != null) WorkCalendarLogic.fullDate(fw) else leave.firstWorkDate} 기준, 한 달 개근할 때마다 월차 1일씩 자동으로 발생해요(최대 11일).")
+        if (leave.manualAccrued != null) {
+            boxText.append(" 발생일수는 수동 조정값으로 계산 중이에요.")
+        } else {
+            val nextTwo = accruals.filter { it.toString() > todayStr }.take(2)
+            if (nextTwo.isNotEmpty()) {
+                val parts = ArrayList<String>()
+                for ((i, date) in nextTwo.withIndex()) {
+                    val prefix = if (i == 0) "다음 발생" else "그다음"
+                    val total = accruals.indexOf(date) + 1
+                    parts.add("$prefix ${WorkCalendarLogic.fullDate(date)} +1일(총 ${total}일)")
+                }
+                boxText.append(" " + parts.joinToString(" · ") + ". 달을 넘겨 보면 그 달 말 기준 발생·사용·잔여로 바뀌어요.")
+            } else {
+                boxText.append(" 첫 1년 월차 11일이 모두 발생했어요.")
+            }
+        }
+        if (annualGrants.isNotEmpty()) {
+            val g = annualGrants.first()
+            boxText.append(" 1년차 이후 예상 부여일: ${WorkCalendarLogic.fullDate(g.date)} · ${g.days}일(1년차) → 매 2년마다 +1일, 최대 25일.")
+        }
+        val box = makeText(boxText.toString(), 14f, WcColors.DIM, true)
+        box.setPadding(dp(14), dp(11), dp(14), dp(11))
+        box.background = bgRounded(WcColors.PANEL, 16f)
+        box.setLineSpacing(0f, 1.3f)
+        root.addView(box, lpMatch().apply { topMargin = dp(10) })
+
+        root.addView(makeText("발생 기준일", 16f, WcColors.TEXT, true), lpMatch().apply { topMargin = dp(16) })
+        for ((idx, date) in accruals.withIndex()) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(0, dp(4), 0, dp(4))
+            val occurred = date.toString() <= todayStr
+            row.addView(
+                makeText("${idx + 1}일째 · ${WorkCalendarLogic.fullDate(date)}", 14f, WcColors.TEXT, true),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            val state = makeText(if (occurred) "발생" else "예정", 12f, if (occurred) WcColors.LEAVE.text else WcColors.DIM, true)
+            state.setPadding(dp(8), dp(2), dp(8), dp(2))
+            state.background = bgRounded(if (occurred) WcColors.LEAVE.bg else WcColors.PANEL, 999f)
+            row.addView(state, lpWrap())
+            root.addView(row, lpMatch())
+        }
+
+        // v1.2.2: 1년차 이후 예상 부여일 (이케아코리아 공식 규정)
+        if (annualGrants.isNotEmpty()) {
+            root.addView(
+                makeText("1년차 이후 예상 부여일 (매 2년마다 +1일 · 최대 25일)", 16f, WcColors.TEXT, true),
+                lpMatch().apply { topMargin = dp(16) }
+            )
+            for (g in annualGrants) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(0, dp(4), 0, dp(4))
+                val occurred = g.date.toString() <= todayStr
+                row.addView(
+                    makeText("${g.completedYears}년차 · ${WorkCalendarLogic.fullDate(g.date)}", 14f, WcColors.TEXT, true),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
+                val state = makeText(
+                    if (occurred) "발생 · ${g.days}일" else "예정 · ${g.days}일",
+                    12f, if (occurred) WcColors.LEAVE.text else WcColors.DIM, true
+                )
+                state.setPadding(dp(8), dp(2), dp(8), dp(2))
+                state.background = bgRounded(if (occurred) WcColors.LEAVE.bg else WcColors.PANEL, 999f)
+                row.addView(state, lpWrap())
+                root.addView(row, lpMatch())
+            }
+        }
+        root.addView(
+            makeText("오늘 기준 자동 계산 발생일수 ${autoAccrued}일", 14f, WcColors.DIM, true),
+            lpMatch().apply { topMargin = dp(8) }
+        )
+
+        root.addView(makeText("사용 내역", 16f, WcColors.TEXT, true), lpMatch().apply { topMargin = dp(20) })
+        if (usedList.isEmpty()) {
+            val empty = makeText("아직 연차·병가 사용 내역이 없어요.", 14f, WcColors.DIM, false)
+            empty.gravity = Gravity.CENTER
+            empty.setPadding(dp(16), dp(14), dp(16), dp(14))
+            empty.background = bgRounded(WcColors.PANEL, 16f)
+            root.addView(empty, lpMatch().apply { topMargin = dp(8) })
+        } else {
+            for ((ds, d) in usedList) {
+                val item = LinearLayout(this)
+                item.orientation = LinearLayout.VERTICAL
+                item.layoutParams = lpMatch().apply { topMargin = dp(8) }
+
+                val row1 = LinearLayout(this)
+                row1.orientation = LinearLayout.HORIZONTAL
+                row1.gravity = Gravity.CENTER_VERTICAL
+                row1.addView(
+                    makeText(WorkCalendarLogic.dateTitle(ds), 14f, WcColors.TEXT, true),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
+                val kc = WcColors.kind(d.type)
+                val pill = makeText(WorkCalendarLogic.shiftText(d.type, d.time), 12f, kc.text, true)
+                pill.setPadding(dp(10), dp(2), dp(10), dp(2))
+                pill.background = bgRounded(kc.bg, 999f)
+                pill.isSingleLine = true
+                row1.addView(pill, lpWrap())
+                item.addView(row1, lpMatch())
+
+                val orig = WorkCalendarLogic.originalText(d)
+                if (orig != null) {
+                    val row2 = LinearLayout(this)
+                    row2.orientation = LinearLayout.HORIZONTAL
+                    row2.gravity = Gravity.CENTER_VERTICAL
+                    row2.layoutParams = lpMatch().apply { topMargin = dp(4) }
+                    row2.addView(
+                        makeText("원래 스케줄: $orig", 12f, WcColors.DIM, true),
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    val cancel = makeText("${WorkStyle.displayLabel(d.type)} 취소·원래대로", 12f, Color.WHITE, true)
+                    cancel.gravity = Gravity.CENTER
+                    cancel.setPadding(dp(12), dp(6), dp(12), dp(6))
+                    cancel.background = bgRounded(WcColors.LEAVE.solid, 999f)
+                    cancel.isSingleLine = true
+                    cancel.setOnClickListener {
+                        revertFromLeaveModal(ds, dialog, root)
+                    }
+                    row2.addView(cancel, lpWrap())
+                    item.addView(row2)
+                }
+                root.addView(item)
+            }
+        }
+
+        root.addView(makeText("설정 조정", 16f, WcColors.TEXT, true), lpMatch().apply { topMargin = dp(20) })
+
+        val dateField = makeText(leave.firstWorkDate, 16f, WcColors.TEXT, true)
+        dateField.gravity = Gravity.CENTER_VERTICAL
+        dateField.setPadding(dp(12), dp(12), dp(12), dp(12))
+        dateField.background = bgRounded(WcColors.PANEL, 16f, WcColors.BORDER, 1f)
+        dateField.isClickable = true
+        val initDate = WorkCalendarLogic.parseDate(leave.firstWorkDate) ?: LocalDate.of(2026, 12, 1)
+        dateField.setOnClickListener {
+            DatePickerDialog(this, { _, y, m, d ->
+                dateField.text = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
+            }, initDate.year, initDate.monthValue - 1, initDate.dayOfMonth).show()
+        }
+        root.addView(makeLabeledField("첫 근무일", dateField), lpMatch().apply { topMargin = dp(12) })
+
+        val numField = EditText(this)
+        numField.setText(leave.manualAccrued?.toString() ?: "")
+        numField.hint = "자동 ${autoAccrued}일"
+        numField.inputType = InputType.TYPE_CLASS_NUMBER
+        numField.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        numField.setTextColor(WcColors.TEXT)
+        numField.setHintTextColor(WcColors.DIM)
+        numField.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        numField.setPadding(dp(12), dp(12), dp(12), dp(12))
+        numField.background = bgRounded(WcColors.PANEL, 16f, WcColors.BORDER, 1f)
+        root.addView(
+            makeLabeledField("발생일수 수동 조정 (비우면 자동 계산)", numField),
+            lpMatch().apply { topMargin = dp(12) }
+        )
+
+        val sickField = EditText(this)
+        sickField.setText(leave.sickAllowance.toString())
+        sickField.inputType = InputType.TYPE_CLASS_NUMBER
+        sickField.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        sickField.setTextColor(WcColors.TEXT)
+        sickField.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        sickField.setPadding(dp(12), dp(12), dp(12), dp(12))
+        sickField.background = bgRounded(WcColors.PANEL, 16f, WcColors.BORDER, 1f)
+        root.addView(makeLabeledField("병가 연간 일수", sickField), lpMatch().apply { topMargin = dp(12) })
+
+        val btnRow = LinearLayout(this)
+        btnRow.orientation = LinearLayout.HORIZONTAL
+        btnRow.layoutParams = lpMatch().apply { topMargin = dp(18) }
+
+        val saveBtn = makeText("설정 저장", 16f, Color.WHITE, true)
+        saveBtn.gravity = Gravity.CENTER
+        saveBtn.setPadding(0, dp(14), 0, dp(14))
+        saveBtn.background = bgRounded(WcColors.NAVY, 16f)
+        saveBtn.setOnClickListener {
+            val fd = dateField.text.toString().trim()
+            val fwDate = WorkCalendarLogic.parseDate(fd)
+            if (fwDate == null) {
+                toast("첫 근무일을 입력해 주세요.")
+                return@setOnClickListener
+            }
+            val manualText = numField.text.toString().trim()
+            val manual: Int? = if (manualText.isEmpty()) {
+                null
+            } else {
+                val v = manualText.toIntOrNull()
+                if (v == null || v < 0 || v > 30) {
+                    toast("발생일수 수동 조정은 0~30일 사이로 입력해 주세요.")
+                    return@setOnClickListener
+                }
+                v
+            }
+            val sickVal = sickField.text.toString().trim().toIntOrNull()
+            if (sickVal == null || sickVal < 0 || sickVal > 60) {
+                toast("병가 연간 일수는 0~60일 사이로 입력해 주세요.")
+                return@setOnClickListener
+            }
+            repo.updateLeave(fd, manual, sickVal)
+            dialog.dismiss()
+            renderAll()
+            updateWidgets()
+            toast("연차 설정을 저장했어요.")
+        }
+        btnRow.addView(saveBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val closeBtn = makeText("닫기", 16f, WcColors.TEXT, true)
+        closeBtn.gravity = Gravity.CENTER
+        closeBtn.setPadding(dp(20), dp(14), dp(20), dp(14))
+        closeBtn.background = bgRounded(WcColors.PANEL, 16f)
+        closeBtn.setOnClickListener { dialog.dismiss() }
+        val closeLp = lpWrap()
+        closeLp.marginStart = dp(8)
+        btnRow.addView(closeBtn, closeLp)
+        root.addView(btnRow)
+    }
+
+    private fun revertFromLeaveModal(ds: String, dialog: BottomSheetDialog, root: LinearLayout) {
+        val day = repo.getDay(ds) ?: return
+        val orig = day.original ?: return
+        val restored = day.copy(type = orig.type, time = orig.time, userEdited = false)
+        repo.upsertDay(ds, restored)
+        renderAll()
+        updateWidgets()
+        toast("${WorkCalendarLogic.dateTitle(ds)} 원래 스케줄(${WorkCalendarLogic.shiftText(orig.type, orig.time)})로 되돌렸어요.")
+        renderLeaveModalContent(dialog, root)
+    }
+
+    // ── 설정·연동 시트 (구글 캘린더 연동 + 데이터) ──
+
+    private fun makeSectionTitle(text: String): TextView {
+        val t = makeText(text, 16f, WcColors.TEXT, true)
+        t.layoutParams = lpMatch().apply { topMargin = dp(20) }
+        return t
+    }
+
+    private fun makeActionButton(
+        text: String,
+        textColor: Int,
+        bgColor: Int,
+        outline: Int? = null,
+        onClick: () -> Unit
+    ): TextView {
+        val b = makeText(text, 14f, textColor, true)
+        b.gravity = Gravity.CENTER
+        b.setPadding(dp(14), dp(11), dp(14), dp(11))
+        b.background = if (outline != null) bgRounded(bgColor, 14f, outline, 1.5f) else bgRounded(bgColor, 14f)
+        b.setOnClickListener { onClick() }
+        return b
+    }
+
+    private fun showSettingsSheet() {
+        val (dialog, root) = createSheet()
+        settingsDialogRef = dialog
+        settingsRootRef = root
+        dialog.setOnDismissListener {
+            if (currentSheet === dialog) currentSheet = null
+            if (settingsDialogRef === dialog) {
+                settingsDialogRef = null
+                settingsRootRef = null
+            }
+        }
+        renderSettingsContent(dialog, root)
+        dialog.show()
+    }
+
+    private fun renderSettingsContent(dialog: BottomSheetDialog, root: LinearLayout) {
+        root.removeAllViews()
+        val p = prefs()
+
+        // 헤더
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.addView(
+            makeText("설정 · 연동", 20f, WcColors.TEXT, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val close = makeText("✕", 18f, WcColors.TEXT, true)
+        close.gravity = Gravity.CENTER
+        close.background = bgRounded(WcColors.PANEL, 999f)
+        close.setOnClickListener { dialog.dismiss() }
+        head.addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(head, lpMatch())
+
+        // ── 버전 · 업데이트 내역 (v1.2.4) ──
+        root.addView(makeSectionTitle("📋 버전 · 업데이트 내역"))
+        val verPanel = LinearLayout(this)
+        verPanel.orientation = LinearLayout.VERTICAL
+        verPanel.setPadding(dp(12), dp(10), dp(12), dp(10))
+        verPanel.background = bgRounded(WcColors.PANEL, 14f)
+        verPanel.addView(makeText("현재 버전  v${BuildConfig.VERSION_NAME}", 14.5f, WcColors.TEXT, true))
+        verPanel.addView(
+            makeText("업데이트 날짜  ${BuildConfig.BUILD_DATE}", 13.5f, WcColors.DIM, true),
+            lpMatch().apply { topMargin = dp(4) }
+        )
+        verPanel.addView(
+            makeText("개발자  ${AppChangelog.DEVELOPER}", 13.5f, WcColors.DIM, true),
+            lpMatch().apply { topMargin = dp(4) }
+        )
+        verPanel.addView(
+            makeText(AppChangelog.USAGE_NOTICE, 11.5f, WcColors.DIM, false),
+            lpMatch().apply { topMargin = dp(6) }
+        )
+        root.addView(verPanel, lpMatch().apply { topMargin = dp(8) })
+        root.addView(
+            makeActionButton("🔄 앱 업데이트 확인", Color.WHITE, WcColors.NAVY) { checkForAppUpdate() },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+        root.addView(
+            makeActionButton(
+                if (settingsChangelogExpanded) "📋 업데이트 내역 접기" else "📋 업데이트 내역 보기",
+                WcColors.NAVY, WcColors.WHITE, WcColors.NAVY
+            ) {
+                settingsChangelogExpanded = !settingsChangelogExpanded
+                val d = settingsDialogRef
+                val r = settingsRootRef
+                if (d != null && r != null && d.isShowing) renderSettingsContent(d, r)
+            },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+        if (settingsChangelogExpanded) {
+            for (entry in AppChangelog.ENTRIES) {
+                root.addView(buildChangelogCard(entry), lpMatch().apply { topMargin = dp(8) })
+            }
+        }
+
+        // ── 구글 캘린더 연동 ──
+        root.addView(makeSectionTitle("구글 캘린더 연동"))
+        val granted = CalendarStore.hasPermission(this)
+        if (!granted) {
+            root.addView(
+                makePanelText(
+                    "이 폰에 로그인된 구글 캘린더의 근무 일정을 읽어오려면 캘린더 읽기 권한이 필요해요. 앱은 읽기만 하고 캘린더는 바꾸지 않아요.",
+                    dp(8)
+                )
+            )
+            root.addView(
+                makeActionButton("캘린더 권한 허용", Color.WHITE, WcColors.NAVY) {
+                    calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                },
+                lpMatch().apply { topMargin = dp(8) }
+            )
+        } else {
+            val cals = CalendarStore.listCalendars(this)
+            val selectedNow = p.calendarIds().toMutableSet()
+            if (cals.isEmpty()) {
+                root.addView(
+                    makePanelText(
+                        "폰에 등록된 캘린더가 없어요. 설정 > 계정에서 구글 계정 동기화가 켜져 있는지 확인해 주세요.",
+                        dp(8)
+                    )
+                )
+            } else {
+                root.addView(
+                    makeText("동기화할 캘린더를 고르세요 (여러 개 선택 가능)", 13f, WcColors.DIM, true),
+                    lpMatch().apply { topMargin = dp(8) }
+                )
+                val countTv = makeText("선택한 캘린더 ${selectedNow.size}개", 13f, WcColors.NAVY, true)
+                val listBox = LinearLayout(this)
+                listBox.orientation = LinearLayout.VERTICAL
+                listBox.layoutParams = lpMatch().apply { topMargin = dp(6) }
+                for (cal in cals) {
+                    val row = LinearLayout(this)
+                    row.orientation = LinearLayout.HORIZONTAL
+                    row.gravity = Gravity.CENTER_VERTICAL
+                    row.setPadding(dp(10), dp(4), dp(10), dp(4))
+                    row.background = bgRounded(WcColors.PANEL, 12f)
+                    row.layoutParams = lpMatch().apply { topMargin = dp(6) }
+                    val dot = View(this)
+                    val dotColor = if (cal.color != 0) (0xFF000000.toInt() or cal.color) else WcColors.NAVY
+                    dot.background = bgRounded(dotColor, 999f)
+                    val dotLp = LinearLayout.LayoutParams(dp(12), dp(12))
+                    dotLp.marginEnd = dp(8)
+                    row.addView(dot, dotLp)
+                    val cb = CheckBox(this)
+                    cb.text = if (cal.accountName.isBlank()) cal.displayName else "${cal.displayName}\n${cal.accountName}"
+                    cb.textSize = 14f
+                    cb.setTextColor(WcColors.TEXT)
+                    cb.buttonTintList = ColorStateList.valueOf(WcColors.NAVY)
+                    cb.isChecked = selectedNow.contains(cal.id)
+                    cb.setOnCheckedChangeListener { _, checked ->
+                        val cur = prefs().calendarIds().toMutableSet()
+                        if (checked) cur.add(cal.id) else cur.remove(cal.id)
+                        prefs().setCalendarIds(cur)
+                        selectedNow.clear()
+                        selectedNow.addAll(cur)
+                        countTv.text = "선택한 캘린더 ${cur.size}개"
+                    }
+                    row.addView(cb, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    listBox.addView(row)
+                }
+                root.addView(listBox)
+                root.addView(countTv, lpMatch().apply { topMargin = dp(6) })
+            }
+
+            root.addView(
+                makeActionButton("지금 캘린더 동기화", Color.WHITE, WcColors.NAVY) {
+                    val note = syncSelectedCalendars(prefs().overwriteEdited)
+                    if (note == null) {
+                        toast("캘린더 권한과 동기화할 캘린더를 먼저 확인해 주세요.")
+                    } else {
+                        today = LocalDate.now()
+                        dataUpdatedAt = LocalTime.now()
+                        renderAll()
+                        updateWidgets()
+                        toast("캘린더 동기화: $note")
+                    }
+                    val d = settingsDialogRef
+                    val r = settingsRootRef
+                    if (d != null && r != null && d.isShowing) renderSettingsContent(d, r)
+                },
+                lpMatch().apply { topMargin = dp(10) }
+            )
+
+            val ow = CheckBox(this)
+            ow.text = "앱에서 직접 수정한 날짜도 캘린더로 덮어쓰기"
+            ow.textSize = 14f
+            ow.setTextColor(WcColors.TEXT)
+            ow.buttonTintList = ColorStateList.valueOf(WcColors.NAVY)
+            ow.isChecked = p.overwriteEdited
+            ow.setOnCheckedChangeListener { _, checked -> prefs().overwriteEdited = checked }
+            root.addView(ow, lpMatch().apply { topMargin = dp(8) })
+
+            root.addView(
+                makePanelText(
+                    "제목에 TPR · 1층 · 백룸 · 근무 · 특근 · OFF · 연차 · 휴가 · 병가 · 휴무 · 스케줄 · Co-worker 가 들어간 일정만 근무로 인식해요. 치과·생일·약속 같은 개인 일정은 건드리지 않아요.\n" +
+                        "기간: 지난달 1일 ~ 3개월 뒤 말일. 결과는 '추가 N일 · 갱신 N일 · 건너뜀 N일'로 알려 줘요.\n" +
+                        "앱에서 직접 바꾼 날(특근·연차·병가·시간 수정)과 세부 구분(TPR·1층·백룸)은 기본으로 보존해요.",
+                    dp(8)
+                )
+            )
+            val last = p.calendarSyncStatusText()
+            if (last.isNotBlank()) {
+                root.addView(
+                    makeText(last, 12f, WcColors.DIM, true),
+                    lpMatch().apply { topMargin = dp(6) }
+                )
+            }
+        }
+
+        // ── 데이터 ──
+        root.addView(makeSectionTitle("데이터"))
+        val seedDays = repo.seedDayCount()
+        val dataDesc = if (seedDays > 0) {
+            "이 앱에는 기본 일정 ${seedDays}일이 내장돼 있어요. 빈 달력으로 시작한 뒤 본인 캘린더를 골라 써도 돼요."
+        } else {
+            "공휴일만 기본으로 들어 있고 개인 일정은 내장돼 있지 않아요. 구글 캘린더를 연결하거나 엑셀(.xlsx)·JSON 파일을 가져와 근무 일정을 채우세요."
+        }
+        root.addView(makePanelText(dataDesc, dp(8)))
+        root.addView(
+            makeActionButton("빈 달력으로 시작 · 저장된 일정 모두 비우기", WcColors.SUN, WcColors.WHITE, WcColors.SUN) {
+                AlertDialog.Builder(this)
+                    .setTitle("빈 달력으로 시작할까요?")
+                    .setMessage("이 폰에 저장된 날짜 일정이 모두 지워지고 되돌릴 수 없어요.\n공휴일과 연차 설정, 캘린더 선택은 그대로 남아요.")
+                    .setNegativeButton("취소", null)
+                    .setPositiveButton("비우기") { _, _ ->
+                        val removed = repo.clearAllDays()
+                        prefs().seedCleared = true
+                        prefs().lastCalendarSync = ""
+                        prefs().lastCalendarSyncNote = ""
+                        today = LocalDate.now()
+                        dataUpdatedAt = LocalTime.now()
+                        renderAll()
+                        updateWidgets()
+                        toast("${removed}일을 비우고 빈 달력으로 시작했어요. 이제 캘린더를 연결해 주세요.")
+                        val d = settingsDialogRef
+                        val r = settingsRootRef
+                        if (d != null && r != null && d.isShowing) renderSettingsContent(d, r)
+                    }
+                    .show()
+            },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+        if (p.seedCleared) {
+            root.addView(
+                makeActionButton("기본 공휴일 다시 불러오기", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+                    prefs().seedCleared = false
+                    val r0 = repo.refreshFromSeed()
+                    today = LocalDate.now()
+                    dataUpdatedAt = LocalTime.now()
+                    renderAll()
+                    updateWidgets()
+                    toast("기본 일정을 다시 불러왔어요. (일정 ${r0.addedDays}일 · 공휴일 ${r0.addedHolidays}개 추가)")
+                    val d = settingsDialogRef
+                    val r = settingsRootRef
+                    if (d != null && r != null && d.isShowing) renderSettingsContent(d, r)
+                },
+                lpMatch().apply { topMargin = dp(8) }
+            )
+        }
+
+        // ── 내 이름 (v1.2.4: 공개 배포판은 이름을 코드에 넣지 않고 설정에서 받습니다) ──
+        root.addView(makeSectionTitle("내 이름"))
+        root.addView(
+            makeText("엑셀(.xlsx)에서 내 행을 찾을 때와 동료 목록의 '(나)' 표시에 써요. (예: 홍길동)", 12.5f, WcColors.DIM, false),
+            lpMatch().apply { topMargin = dp(4) }
+        )
+        val nameRow = LinearLayout(this)
+        nameRow.orientation = LinearLayout.HORIZONTAL
+        nameRow.gravity = Gravity.CENTER_VERTICAL
+        val nameInput = EditText(this)
+        nameInput.hint = "이름 입력"
+        nameInput.setText(p.myName)
+        nameInput.textSize = 14f
+        nameInput.isSingleLine = true
+        nameInput.inputType = InputType.TYPE_CLASS_TEXT
+        nameInput.setTextColor(WcColors.TEXT)
+        nameInput.setHintTextColor(WcColors.DIM)
+        nameInput.background = bgRounded(WcColors.PANEL, 12f)
+        nameInput.setPadding(dp(12), dp(8), dp(12), dp(8))
+        nameRow.addView(nameInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val saveNameBtn = makeActionButton("저장", Color.WHITE, WcColors.NAVY) {
+            val v = nameInput.text.toString().trim()
+            p.myName = v
+            toast(if (v.isBlank()) "내 이름을 비웠어요." else "내 이름을 저장했어요.")
+            val d = settingsDialogRef
+            val r = settingsRootRef
+            if (d != null && r != null && d.isShowing) renderSettingsContent(d, r)
+        }
+        val saveNameLp = lpWrap()
+        saveNameLp.marginStart = dp(8)
+        nameRow.addView(saveNameBtn, saveNameLp)
+        root.addView(nameRow, lpMatch().apply { topMargin = dp(8) })
+    }
+
+    // ── v1.2.4 버전 · 업데이트 내역 / 인앱 자동 업데이트 ──
+
+    private fun buildChangelogCard(entry: ChangelogEntry): LinearLayout {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.setPadding(dp(12), dp(10), dp(12), dp(10))
+        val isCurrent = entry.version == BuildConfig.VERSION_NAME
+        card.background = bgRounded(
+            if (isCurrent) 0xFFEAF2FF.toInt() else WcColors.PANEL,
+            14f,
+            if (isCurrent) WcColors.NAVY else null,
+            if (isCurrent) 1.5f else 0f
+        )
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.addView(makeText("v${entry.version}", 15f, WcColors.TEXT, true))
+        val dateLp = lpWrap()
+        dateLp.marginStart = dp(8)
+        head.addView(makeText(entry.date, 12.5f, WcColors.DIM, true), dateLp)
+        if (isCurrent) {
+            val badge = makeText("현재 버전", 11f, Color.WHITE, true)
+            badge.setPadding(dp(7), dp(2), dp(7), dp(2))
+            badge.background = bgRounded(WcColors.NAVY, 8f)
+            val badgeLp = lpWrap()
+            badgeLp.marginStart = dp(8)
+            head.addView(badge, badgeLp)
+        }
+        card.addView(head, lpMatch())
+        card.addView(makeText(entry.title, 13.5f, WcColors.TEXT, true), lpMatch().apply { topMargin = dp(4) })
+        for (item in entry.items) {
+            card.addView(makeText("• $item", 12.5f, WcColors.DIM, false), lpMatch().apply { topMargin = dp(3) })
+        }
+        return card
+    }
+
+    private fun checkForAppUpdate() {
+        if (updateCheckInProgress) return
+        updateCheckInProgress = true
+        toast("업데이트 확인 중…")
+        Thread {
+            try {
+                val release = AppUpdater.fetchLatestRelease()
+                runOnUiThread {
+                    updateCheckInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (release == null) {
+                        showSimpleAlert("업데이트 확인", "릴리즈 정보를 읽을 수 없어요.")
+                    } else if (!AppUpdater.isNewerVersion(release.version, BuildConfig.VERSION_NAME)) {
+                        showSimpleAlert("최신 버전이에요!", AppUpdater.buildUpToDateMessage())
+                    } else {
+                        showUpdateAvailableDialog(release)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    updateCheckInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    showSimpleAlert(
+                        "업데이트 확인 실패",
+                        "최신 버전 정보를 가져오지 못했어요. 인터넷 연결을 확인하고 잠시 후 다시 시도해 주세요.\n(${e.message ?: e.javaClass.simpleName})"
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun showSimpleAlert(title: String, message: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("확인", null)
+            .show()
+    }
+
+    private fun showUpdateAvailableDialog(rel: AppUpdater.ReleaseInfo) {
+        if (isFinishing || isDestroyed) return
+        val builder = AlertDialog.Builder(this)
+            .setTitle("새 버전 v${rel.version}")
+            .setMessage(AppUpdater.buildUpdateMessage(rel))
+            .setNegativeButton("나중에", null)
+        if (rel.apkUrl != null) {
+            builder.setPositiveButton("지금 업데이트") { _, _ -> startApkDownload(rel) }
+        } else {
+            builder.setPositiveButton("릴리즈 페이지 열기") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdater.RELEASES_PAGE)))
+                } catch (e: Exception) {
+                    toast("브라우저를 열 수 없어요.")
+                }
+            }
+        }
+        builder.show()
+    }
+
+    private fun startApkDownload(rel: AppUpdater.ReleaseInfo) {
+        val url = rel.apkUrl ?: return
+        if (isFinishing || isDestroyed) return
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(22), dp(16), dp(22), dp(4))
+        val label = makeText("새 버전 v${rel.version} 다운로드 중… 0%", 14f, WcColors.TEXT, true)
+        box.addView(label, lpMatch())
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        bar.max = 100
+        bar.progress = 0
+        bar.layoutParams = lpMatch().apply { topMargin = dp(12) }
+        box.addView(bar)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("앱 업데이트")
+            .setView(box)
+            .setCancelable(false)
+            .create()
+        dlg.show()
+        Thread {
+            try {
+                val file = AppUpdater.downloadApk(this, url) { pct ->
+                    runOnUiThread {
+                        if (dlg.isShowing) {
+                            bar.progress = pct
+                            label.text = "새 버전 v${rel.version} 다운로드 중… $pct%"
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (dlg.isShowing) dlg.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    installDownloadedApk(file)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (dlg.isShowing) dlg.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    showSimpleAlert(
+                        "다운로드 실패",
+                        "업데이트 파일을 내려받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.\n(${e.message ?: e.javaClass.simpleName})"
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun installDownloadedApk(file: File) {
+        if (!file.exists() || file.length() <= 0L) {
+            showSimpleAlert("설치할 파일이 없어요", "업데이트 파일을 다시 내려받아 주세요.")
+            return
+        }
+        if (!AppUpdater.canInstallPackages(this)) {
+            pendingInstallApk = file
+            AlertDialog.Builder(this)
+                .setTitle("'알 수 없는 앱 설치' 권한이 필요해요")
+                .setMessage("이 앱이 내려받은 업데이트 APK를 설치하려면 설정에서 '알 수 없는 앱 설치'를 이 앱에 대해 허용해 주세요.\n허용한 뒤 이 화면으로 돌아오면 설치 창이 자동으로 열려요.")
+                .setNegativeButton("취소", null)
+                .setPositiveButton("설정 열기") { _, _ ->
+                    AppUpdater.openInstallPermissionSettings(this)
+                }
+                .show()
+        } else {
+            pendingInstallApk = null
+            try {
+                AppUpdater.installApk(this, file)
+            } catch (e: Exception) {
+                showSimpleAlert(
+                    "설치 화면을 열 수 없어요",
+                    "APK 파일은 내려받았지만 시스템 설치 화면을 열지 못했어요.\n(${e.message ?: e.javaClass.simpleName})"
+                )
+            }
+        }
+    }
+
+    // ── 엑셀/JSON 가져오기 (파일 선택 · 링크 붙여넣기 · 공유 시트) ──
+
+    /** 하단 ↑ 업로드 버튼 → [파일 선택] / [링크 붙여넣기] 선택 시트 */
+    private fun showImportSheet() {
+        val (dialog, root) = createSheet()
+        root.addView(makeText("가져오기", 18f, WcColors.TEXT, true))
+        root.addView(
+            makePanelText(
+                "엑셀 파일(.xlsx)이나 JSON 파일을 고르거나, 공유된 엑셀 링크(URL)를 붙여넣어 근무표를 반영할 수 있어요.\n" +
+                    "파일에 들어 있는 날짜만 업데이트하고 다른 날짜·직접 수정한 날(특근·연차·병가)은 그대로 둬요.",
+                dp(10)
+            )
+        )
+        root.addView(
+            makeActionButton("📁  파일 선택 (.xlsx / .json)", WcColors.WHITE, WcColors.NAVY, WcColors.NAVY) {
+                dialog.dismiss()
+                filePicker.launch(arrayOf("*/*"))
+            },
+            lpMatch().apply { topMargin = dp(12) }
+        )
+        root.addView(
+            makeActionButton("🔗  링크 붙여넣기로 가져오기", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+                dialog.dismiss()
+                showUrlImportDialog()
+            },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+        val last = prefs().lastExcelUrl
+        if (last.isNotBlank()) {
+            root.addView(
+                makeText("최근 사용한 링크: $last", 11.5f, WcColors.DIM, false),
+                lpMatch().apply { topMargin = dp(10) }
+            )
+        }
+        root.addView(
+            makeText("엑셀·쉐어포인트·카카오톡·내 파일에서 파일을 공유할 때 목록에 뜨는 '근무 달력'으로 보내도 바로 반영돼요.", 12f, WcColors.DIM, false),
+            lpMatch().apply { topMargin = dp(10) }
+        )
+        dialog.show()
+    }
+
+    /** 링크 붙여넣기 입력창 (최근 사용한 링크를 미리 채워 둔다) */
+    private fun showUrlImportDialog() {
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setPadding(dp(22), dp(8), dp(22), 0)
+        root.addView(
+            makeText(
+                "공개된 엑셀(.xlsx)·JSON 링크를 붙여넣으면 내려받아 바로 반영해요.\n" +
+                    "구글 시트 링크는 엑셀 내보내기 주소로 자동 변환해요.\n" +
+                    "회사 로그인(쉐어포인트 등)이 필요한 링크는 직접 받을 수 없어요.",
+                13f, WcColors.DIM, false
+            )
+        )
+        val edit = EditText(this)
+        edit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        edit.hint = "https://... (.xlsx 링크)"
+        edit.setText(prefs().lastExcelUrl)
+        edit.setSelection(edit.text.length)
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        edit.setTextColor(WcColors.TEXT)
+        root.addView(edit, lpMatch().apply { topMargin = dp(10) })
+        AlertDialog.Builder(this)
+            .setTitle("링크 붙여넣기로 가져오기")
+            .setView(root)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("가져오기") { _, _ ->
+                val url = edit.text.toString().trim()
+                if (url.isBlank()) toast("링크를 붙여넣어 주세요.")
+                else importFromUrl(url)
+            }
+            .show()
+    }
+
+    /** 백그라운드에서 링크 다운로드 → 엑셀/JSON 파싱 → 저장소 병합 → UI·위젯 갱신 */
+    private fun importFromUrl(rawUrl: String) {
+        val targetUrl = ImportLinkResolver.resolve(rawUrl)
+        if (targetUrl == null) {
+            showInfoDialog("링크 가져오기", "http:// 또는 https:// 로 시작하는 링크를 붙여넣어 주세요.")
+            return
+        }
+        toast("링크에서 가져오는 중…")
+        Thread {
+            try {
+                val payload = ImportDownloader.download(targetUrl)
+                val ct = payload.contentType.lowercase(Locale.US)
+                if (ImportDownloader.looksLikeZip(payload.bytes) || ct.contains("spreadsheetml")) {
+                    val updates = excelImporter.import(this, ByteArrayInputStream(payload.bytes))
+                    if (updates.isEmpty()) {
+                        runOnUiThread {
+                            showInfoDialog(
+                                "링크 가져오기",
+                                "링크에서 받은 엑셀에서 날짜 시트(YY-MM-DD)를 찾지 못했어요.\n데일리태스크 워크북인지 확인해 주세요."
+                            )
+                        }
+                        return@Thread
+                    }
+                    prefs().lastExcelUrl = rawUrl.trim()
+                    val result = repo.importExcelDays(updates)
+                    runOnUiThread { afterExcelImported(result) }
+                } else if (ImportDownloader.looksLikeJson(payload.bytes)) {
+                    val text = String(payload.bytes, Charsets.UTF_8)
+                    val updates = ScheduleJsonImporter.parse(text)
+                    if (updates.isEmpty()) {
+                        runOnUiThread { showInfoDialog("링크 가져오기", "링크에서 받은 JSON에서 날짜 데이터를 찾지 못했어요.") }
+                        return@Thread
+                    }
+                    prefs().lastExcelUrl = rawUrl.trim()
+                    val result = repo.importDays(updates)
+                    runOnUiThread { afterJsonImported(result) }
+                } else {
+                    runOnUiThread {
+                        showInfoDialog(
+                            "링크 가져오기",
+                            "링크에서 엑셀(.xlsx)이나 JSON 파일을 찾지 못했어요.\n공개된 엑셀 파일 링크인지 확인해 주세요."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                val msg = e.message ?: "링크에서 파일을 가져오지 못했어요."
+                runOnUiThread { showInfoDialog("링크 가져오기 실패", msg) }
+            }
+        }.start()
+    }
+
+    /** 공유 시트(ACTION_SEND) / 파일 열기(ACTION_VIEW)로 들어온 파일·링크 처리 */
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                if (uri != null) {
+                    val key = "uri:$uri"
+                    if (key == shareHandledKey) return
+                    shareHandledKey = key
+                    handleSharedUri(uri)
+                } else if (text.startsWith("http://", true) || text.startsWith("https://", true)) {
+                    val key = "text:$text"
+                    if (key == shareHandledKey) return
+                    shareHandledKey = key
+                    importFromUrl(text)
+                }
+            }
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data ?: return
+                val key = "view:$uri"
+                if (key == shareHandledKey) return
+                shareHandledKey = key
+                handleSharedUri(uri)
+            }
+        }
+    }
+
+    private fun handleSharedUri(uri: Uri) {
+        toast("공유된 파일을 반영하는 중…")
+        Thread {
+            try {
+                val stream = contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("공유된 파일을 열 수 없어요.")
+                val bytes = stream.use { readLimitedBytes(it, MAX_IMPORT_BYTES) }
+                if (bytes.isEmpty()) throw IllegalStateException("공유된 파일이 비어 있어요.")
+                if (XlsxTaskParser.looksLikeZip(bytes)) {
+                    val updates = excelImporter.import(this, ByteArrayInputStream(bytes))
+                    if (updates.isEmpty()) {
+                        runOnUiThread {
+                            showInfoDialog(
+                                "공유 파일 가져오기",
+                                "엑셀에서 날짜 시트(YY-MM-DD)를 찾지 못했어요.\n데일리태스크 워크북인지 확인해 주세요."
+                            )
+                        }
+                        return@Thread
+                    }
+                    val result = repo.importExcelDays(updates)
+                    runOnUiThread { afterExcelImported(result) }
+                } else {
+                    val text = String(bytes, Charsets.UTF_8)
+                    val updates = ScheduleJsonImporter.parse(text)
+                    if (updates.isEmpty()) {
+                        runOnUiThread {
+                            showInfoDialog(
+                                "공유 파일 가져오기",
+                                "공유된 파일에서 근무 달력 데이터를 찾지 못했어요.\n데일리태스크 엑셀(.xlsx)이나 JSON 파일을 공유해 주세요."
+                            )
+                        }
+                        return@Thread
+                    }
+                    val result = repo.importDays(updates)
+                    runOnUiThread { afterJsonImported(result) }
+                }
+            } catch (e: Exception) {
+                val msg = e.message ?: "공유된 파일을 읽지 못했어요."
+                runOnUiThread { showInfoDialog("공유 파일 가져오기 실패", msg) }
+            }
+        }.start()
+    }
+
+    private fun handlePickedFile(uri: Uri?) {
+        if (uri == null) return
+        val name = displayNameOf(uri) ?: "선택한 파일"
+        val lower = name.lowercase(Locale.US)
+        Thread {
+            try {
+                val stream = contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("파일을 열 수 없어요.")
+                val bytes = stream.use { readLimitedBytes(it, MAX_IMPORT_BYTES) }
+                if (bytes.isEmpty()) {
+                    runOnUiThread { showInfoDialog("가져오기 실패", "파일이 비어 있어요.") }
+                    return@Thread
+                }
+                if (lower.endsWith(".xls") && !XlsxTaskParser.looksLikeZip(bytes)) {
+                    runOnUiThread {
+                        showInfoDialog(
+                            "엑셀(.xlsx) 가져오기",
+                            "구형 .xls 형식은 읽을 수 없어요.\n엑셀에서 .xlsx로 저장한 뒤 다시 골라 주세요."
+                        )
+                    }
+                    return@Thread
+                }
+                if (XlsxTaskParser.looksLikeZip(bytes) || lower.endsWith(".xlsx")) {
+                    val updates = excelImporter.import(this, ByteArrayInputStream(bytes))
+                    if (updates.isEmpty()) {
+                        runOnUiThread {
+                            showInfoDialog(
+                                "엑셀(.xlsx) 가져오기",
+                                "엑셀에서 날짜 시트(YY-MM-DD)를 찾지 못했어요.\n데일리태스크 워크북인지 확인해 주세요."
+                            )
+                        }
+                        return@Thread
+                    }
+                    val result = repo.importExcelDays(updates)
+                    runOnUiThread { afterExcelImported(result) }
+                } else {
+                    val text = String(bytes, Charsets.UTF_8)
+                    val updates = ScheduleJsonImporter.parse(text)
+                    if (updates.isEmpty()) {
+                        runOnUiThread {
+                            showInfoDialog(
+                                "가져오기 실패",
+                                "가져올 날짜 데이터를 찾지 못했어요.\n앱의 schedule.json 형식이나 Muse listShifts JSON인지 확인해 주세요."
+                            )
+                        }
+                        return@Thread
+                    }
+                    val result = repo.importDays(updates)
+                    runOnUiThread { afterJsonImported(result) }
+                }
+            } catch (e: Exception) {
+                val msg = e.message ?: "파일을 읽지 못했어요."
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("가져오기 실패")
+                        .setMessage(msg)
+                        .setPositiveButton("확인", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun afterExcelImported(result: WorkDataRepository.ExcelImportResult) {
+        dataUpdatedAt = LocalTime.now()
+        today = LocalDate.now()
+        renderAll()
+        updateWidgets()
+        toast("엑셀 반영 완료 · ${result.days}일 (업무 ${result.taskCount}건 · 동료 ${result.coworkerCount}명)")
+    }
+
+    private fun afterJsonImported(result: WorkDataRepository.ImportResult) {
+        dataUpdatedAt = LocalTime.now()
+        today = LocalDate.now()
+        renderAll()
+        updateWidgets()
+        toast("${result.updatedDays}일 일정을 불러왔어요. 파일에 없는 날짜는 그대로 둬요.")
+    }
+
+    private fun readLimitedBytes(input: InputStream, limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > limit) throw IllegalStateException("파일이 너무 커요 (최대 30MB).")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun displayNameOf(uri: Uri): String? {
+        var name: String? = null
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) name = c.getString(idx)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return name ?: uri.lastPathSegment
+    }
+
+    private fun showInfoDialog(title: String, message: String) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("확인", null)
+            .show()
+    }
+
+    companion object {
+        private const val KEY_SHARE_KEY = "shareHandledKey"
+        private const val MAX_IMPORT_BYTES = 30 * 1024 * 1024
+    }
+}

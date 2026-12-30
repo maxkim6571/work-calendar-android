@@ -1,1 +1,157 @@
-# work-calendar-android
+# 📅 근무 달력 (Work Calendar) — Android 앱 + 홈 화면 위젯
+
+회사 근무 일정을 한눈에 보고, 시간대별 업무와 같이 근무하는 동료를 확인하는 **네이티브 Kotlin + XML 안드로이드 앱**과 **5×5 홈 화면 위젯**입니다.
+
+- **현재 버전**: `v1.2.4` (versionCode 8)
+- **업데이트 날짜**: `2026-12-30`
+- **개발자**: 맥스 (Max)
+- **이용 범위**: **비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)** — 자세한 내용은 [`LICENSE`](LICENSE) 참고
+- **패키지명**: `com.taehyeon.workcalendar`
+- **지원**: Android 8.0(API 26) 이상 / 대상 Android 15(API 35)
+
+> ⚠️ 이 저장소와 Release APK에는 **개인 일정 · 실명 · 동료 명단 · 회사 내부 문서 · 서명 키가 들어 있지 않습니다.** 내장 `schedule.json`은 공휴일만 들어 있는 빈 달력 시드입니다. 개인 근무 데이터는 사용자의 폰 안(`filesDir/schedule_user.json`)에만 저장됩니다.
+
+---
+
+## ✨ 주요 기능
+
+- **월 달력 한 화면**: 오늘 강조 · 오늘로 열기 · 좌우 스와이프로 달 이동 · 한글 공휴일 빨간 날짜 · 월 헤더 미니 IKEA 간판 배지
+- **연한 색 근무 블록 8종**: `TPR근무` · `1층근무` · `백룸근무` · `근무` · `특근` · `OFF` · `연차` · `병가`
+  - 구분별 **색상 24종 프리셋**(파스텔 배경 + 진한 글자색)과 **기본색 복원**
+  - 구분별 **표시 이름 변경**(8종 전체, 내부 타입 키는 그대로 유지)
+- **날짜를 누르면 3단 탭**: `시간대별 업무` 타임라인 · `같이 근무` 동료(그룹별 칩, `미팅`·`휴게` 제외) · `구분·시간 수정`(특근으로 바꾸기 · ↩ 되돌리기)
+- **연차 · 병가**: 첫 근무일 기준 자동 발생, 이케아코리아 공식 연차 규정(1년 미만 월차 최대 11일 · 1년차 연 20일 · 매 2년마다 +1일 · 최대 25일), 연차/병가 사용 내역
+- **다가오는 근무** · **하단 8색 개수 배지**(탭하면 해당 구분 날짜 목록)
+- **구글 캘린더 연동**: 기기 `CalendarContract`에서 근무 · OFF 일정 읽기(읽기 전용). 동기화할 캘린더 여러 개 선택, 앱에서 직접 수정한 날은 기본 보존
+- **엑셀(.xlsx) · JSON 가져오기**:
+  - **순수 Kotlin 경량 `.xlsx` 파서**(외부 라이브러리 없음) — 날짜 시트(`YY-MM-DD`)의 30분 슬롯 · 동료별 업무 · 그룹(`백룸`·`TPR`·`얼리팀`·`1층`) 계산
+  - **공유 시트 수신**(`ACTION_SEND` / `ACTION_VIEW`) — 쉐어포인트 · 카카오톡 · 내 파일에서 '근무 달력'으로 공유
+  - **링크 붙여넣기 가져오기** — 공개 `.xlsx` · `.json` 링크, 구글 시트 링크 자동 변환
+  - 가져오기는 날짜별 **안전 병합**: 앱에서 직접 수정한 날(`userEdited`)과 `특근` · `연차` · `병가`인 날의 구분 · 시간 · 원래 스케줄은 보존
+- **홈 화면 5×5 위젯**: 한 달 근무 달력을 홈 화면에 표시, ↻ 버튼으로 새로고침
+- **내 이름 설정**: 설정 → 데이터 → **내 이름**에 이름을 저장하면 엑셀에서 내 행을 찾고, 동료 목록에 `(나)`로 표시합니다. (이름은 저장소 · APK에 들어 있지 않습니다.)
+- **인앱 자동 업데이트 (v1.2.4)**: 설정 → **🔄 앱 업데이트 확인**으로 GitHub Releases의 최신 버전을 확인하고 새 버전을 내려받아 설치
+
+---
+
+## 🆕 v1.2.4 (2026-12-30) — 인앱 자동 업데이트 · 버전 · 업데이트 내역
+
+- **🔄 인앱 자동 업데이트** (`AppUpdater.kt` + `MainActivity.kt` + `AndroidManifest.xml`)
+  - `https://api.github.com/repos/maxkim6571/work-calendar-android/releases/latest` 호출
+    (`Accept: application/vnd.github+json`, `User-Agent: WorkCalendar/1.2.4`, 연결 15초 · 읽기 30초 타임아웃)
+  - `tag_name`(`v1.2.4` → `1.2.4`)을 `BuildConfig.VERSION_NAME`과 **시맨틱 버전 비교**합니다.
+  - 최신이면 **"최신 버전이에요! (v1.2.4)"** 안내. 새 버전이 있으면 **버전명 · 배포 날짜(`published_at` 한국 날짜 변환) · 용량 · 업데이트 내용(`body`)** 다이얼로그를 띄우고 **`지금 업데이트`** 버튼을 제공합니다.
+  - `.apk` 에셋을 `cacheDir/updates/work-calendar-latest.apk`로 **스트리밍 다운로드**(진행률 다이얼로그 0~100%)
+  - Android 8.0+에서 **'알 수 없는 앱 설치'** 권한(`canRequestPackageInstalls`)을 확인하고, 허용돼 있으면 `FileProvider` URI + `ACTION_VIEW`(`application/vnd.android.package-archive`)로 **시스템 설치 창을 자동 실행**합니다. 권한이 없으면 안내 다이얼로그 → 설정(`ACTION_MANAGE_UNKNOWN_APP_SOURCES`)으로 이동하며, 허용 후 앱으로 돌아오면 설치 창이 자동으로 이어집니다.
+  - `AndroidManifest.xml`: `REQUEST_INSTALL_PACKAGES` 권한, `androidx.core.content.FileProvider`(`${applicationId}.fileprovider`), `res/xml/file_paths.xml`(`cache-path updates/`) 추가
+  - `build.gradle.kts`: `buildFeatures { buildConfig = true }`, `versionCode = 8`, `versionName = "1.2.4"`, `BUILD_DATE = "2026-12-30"`
+- **📋 버전 · 업데이트 내역** (`AppChangelog.kt` — 설정 · 연동 시트 최상단)
+  - **현재 버전** `v1.2.4` · **업데이트 날짜** `2026-12-30` · **개발자** `맥스 (Max)` · **비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)**
+  - **`📋 업데이트 내역 보기`** 접기/펼치기 — `v1.2.4`부터 `v1.0.0`까지 버전별 날짜 · 제목 · 핵심 변경 사항 카드(현재 버전은 파란 테두리 + `현재 버전` 배지)
+- **🌐 공개 저장소 · 클린 배포판**
+  - GitHub 공개 저장소 [`maxkim6571/work-calendar-android`](https://github.com/maxkim6571/work-calendar-android) + Release [`v1.2.4`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.4)
+  - 내장 `assets/schedule.json`은 **공휴일만 들어 있는 클린 시드**(`days: {}`) — 개인 일정 · 동료 명단 0건
+  - 코드에 실명을 넣지 않고 **설정의 '내 이름'**으로 처리
+  - **덮어쓰기 설치 호환**: 같은 고정 서명 키로 서명해 기존 `v1.2.3` 위에 삭제 없이 덮어 설치할 수 있고, 폰에 저장된 `filesDir/schedule_user.json`(일정 · 업무 · 동료 · 색상 · 표시 이름)은 그대로 유지됩니다.
+- **JVM 단위 테스트** `AppUpdaterTest` 7건 추가 — 버전 정규화 · 시맨틱 비교 · 최신 여부 · UTC→한국 날짜 변환 · 릴리즈 JSON 파싱 · 업데이트 내역 순서/현재 버전 포함
+
+### 버전별 업데이트 내역
+
+| 버전 | 날짜 | 핵심 변경 사항 |
+|---|---|---|
+| **v1.2.4** | 2026-12-30 | GitHub 인앱 자동 업데이트 · 버전/날짜/업데이트 내역 화면 · 개발자/이용 범위 표시 · 공휴일 기반 클린 공개 배포판 |
+| v1.2.3 | 2026-12-30 | 바텀시트 스크롤 닫힘 버그 수정 · 원래 스케줄 잘림 해결 · 색상 24종 · 표시 이름 변경(8종) |
+| v1.2.2 | 2026-12-30 | 이케아 공식 연차 규정(1~2년차 20일 · 최대 25일) · 공식 IKEA 간판 아이콘 · 달력 워터마크 |
+| v1.2.1 | 2026-12-30 | 달력 가로 스와이프 세로 흔들림 방지 |
+| v1.2.0 | 2026-12-30 | 공유 시트 수신 · 순수 Kotlin `.xlsx` 파서 · 링크 붙여넣기 가져오기 |
+| v1.1.1 | 2026-12-30 | 하단 버튼 2줄 배치 · 고정 디버그 서명 키 적용 |
+| v1.1.0 | 2026-12-30 | 구글 캘린더(`CalendarContract`) 연동 |
+| v1.0.0 | 2026-12-30 | 근무 달력 첫 출시 · 5×5 홈 화면 위젯 |
+
+---
+
+## 🔐 권한 안내
+
+| 권한 | 용도 |
+|---|---|
+| `READ_CALENDAR` | 폰에 동기화된 캘린더의 근무/OFF 일정 **읽기 전용** (앱은 캘린더를 수정하지 않음) |
+| `INTERNET` | 사용자가 붙여넣은 공개 엑셀/JSON 링크 다운로드 · GitHub Releases 업데이트 확인/APK 다운로드 |
+| `REQUEST_INSTALL_PACKAGES` | 인앱 업데이트로 내려받은 APK를 시스템 설치 창으로 띄우기 위함 (설치 승인은 사용자가 직접) |
+
+앱은 사용자가 요청하지 않은 곳으로 개인 일정을 보내지 않습니다.
+
+---
+
+## 📦 설치 · 업데이트 방법
+
+1. GitHub Release [`v1.2.4`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.4)에서 `work-calendar-debug-v1.2.4.apk`를 내려받아 설치합니다.
+2. 앱을 연 뒤 **⚙ 설정 · 연동 → 🔄 앱 업데이트 확인**을 누르면 다음 업데이트부터 앱 안에서 바로 내려받아 설치할 수 있습니다.
+3. 처음 '알 수 없는 앱 설치' 권한을 물으면 **설정 열기 → 이 앱 허용** 후 앱으로 돌아오면 설치 창이 자동으로 뜹니다.
+4. 기존 `v1.2.3` 사용자는 같은 서명 키로 서명되어 있어 **삭제 없이 덮어쓰기 설치**가 되며, 저장된 일정 · 색상 · 표시 이름은 그대로 남습니다.
+5. 업데이트 후 엑셀(.xlsx) 가져오기와 동료 목록의 `(나)` 표시를 그대로 쓰려면 **⚙ 설정 · 연동 → 내 이름**에 본인 이름을 한 번 저장해 주세요.
+
+---
+
+## 🛠 직접 빌드하기 (Android Studio / Gradle)
+
+- 요구 사항: JDK 17 · Android SDK Platform 35 · Build-Tools 35.0.0 · Gradle 8.9(Wrapper 포함) · AGP 8.7.3 · Kotlin 2.0.21
+- 의존성: `androidx.core:core-ktx`, `androidx.appcompat:appcompat`, `com.google.android.material:material`, `androidx.activity:activity-ktx` / JSON은 Android 내장 `org.json`
+
+```bash
+# 1) JVM 단위 테스트
+./gradlew --no-daemon testDebugUnitTest
+
+# 2) 디버그 APK 빌드 (고정 서명 키를 쓰려면 -PWC_DEBUG_KEYSTORE=... 지정)
+./gradlew --no-daemon -PWC_DEBUG_KEYSTORE=/path/to/debug.keystore clean assembleDebug
+# 결과: app/build/outputs/apk/debug/app-debug.apk
+```
+
+> `-PWC_DEBUG_KEYSTORE`를 지정하지 않으면 Android Studio/AGP 기본 디버그 키스토어(`~/.android/debug.keystore`)를 사용합니다. 이 저장소에는 키스토어 파일이 포함되어 있지 않습니다.
+
+### 프로젝트 구조
+
+```
+app/src/main/
+├── AndroidManifest.xml
+├── assets/schedule.json              # 공휴일만 들어 있는 클린 시드 (days: {})
+├── java/com/taehyeon/workcalendar/
+│   ├── MainActivity.kt               # 메인 화면 · 바텀시트 · 설정/업데이트 UI
+│   ├── AppUpdater.kt                 # v1.2.4 GitHub Releases 인앱 자동 업데이트
+│   ├── AppChangelog.kt               # v1.2.4 버전 · 업데이트 내역 (v1.2.4 ~ v1.0.0)
+│   ├── WorkCalendarLogic.kt          # 시간 · 업무 동료 · 연차 계산 로직
+│   ├── WorkDataRepository.kt         # 일정 저장소 (filesDir/schedule_user.json)
+│   ├── UserPrefs.kt                  # SharedPreferences 설정 (내 이름 · 색상 · 표시 이름 등)
+│   ├── WorkStyle.kt                  # 색상 프리셋 · 표시 이름 헬퍼
+│   ├── CalendarGridView.kt           # 월 달력 커스텀 뷰
+│   ├── CalendarSyncSource.kt         # 구글 캘린더(CalendarContract) 읽기
+│   ├── XlsxTaskParser.kt             # 순수 Kotlin 경량 .xlsx 파서
+│   ├── ExcelTaskImporter.kt          # .xlsx 가져오기 인터페이스
+│   ├── ScheduleJsonImporter.kt       # JSON 일정 가져오기
+│   ├── ScheduleModels.kt             # 모델 · 색상 팔레트
+│   ├── WidgetCalendarRenderer.kt     # 위젯 렌더러
+│   ├── WorkCalendarWidgetProvider.kt # 5×5 홈 화면 위젯
+│   └── IkeaSign.kt                   # IKEA 간판 벡터 패스
+├── res/xml/file_paths.xml            # FileProvider 경로 (cacheDir/updates/)
+├── res/layout/ · res/drawable/ · res/values/ · res/mipmap-anydpi-v26/
+app/src/test/java/com/taehyeon/workcalendar/
+├── WorkCalendarLogicTest.kt          # 연차 계산 로직 테스트
+├── WorkStyleTest.kt                  # 색상 프리셋 · 표시 이름 테스트
+└── AppUpdaterTest.kt                 # v1.2.4 버전 비교 · 릴리즈 파싱 · 업데이트 내역 테스트
+```
+
+---
+
+## 🔒 개인정보 · 데이터 보관 원칙
+
+- 이 저장소와 Release APK에는 **개인 일정 · 실명 · 동료 명단 · 회사 내부 엑셀 · 서명 키가 0건**입니다.
+- 내장 `assets/schedule.json`에는 **한국 공휴일**(`2026-12-25 크리스마스`, `2027-01-01 신정`, `2027-02-06 ~ 02-09 설날 연휴`, `2027-03-01 삼일절`)과 기본 설정(`firstWorkDate: 2026-12-01`, `sickAllowance: 10`)만 들어 있습니다.
+- 사용자가 가져온 일정 · 업무 · 동료 · 색상 · 표시 이름은 **폰 안**(`filesDir/schedule_user.json`, `SharedPreferences`)에만 저장되며 밖으로 전송하지 않습니다.
+- `debug.keystore`, `local.properties`, `attachments/`, `downloads/` 원본 등은 저장소에 커밋하지 않습니다(`.gitignore`).
+
+---
+
+## 📄 라이선스
+
+이 프로젝트는 **비상업적 · 내부 직원 전용** 소프트웨어입니다. 상업적 이용 · 판매 · 무단 재배포 · 2차 배포를 금지합니다. 자세한 내용은 [`LICENSE`](LICENSE)를 참고하세요.
+
+**개발자: 맥스 (Max)** · Copyright (c) 2026 Max (맥스). All rights reserved.
