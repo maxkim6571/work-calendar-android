@@ -388,7 +388,11 @@ class MainActivity : AppCompatActivity() {
             todayBig.text = "미정"
             todayBig.setTextColor(WcColors.TEXT)
         } else {
-            todayBig.text = WorkCalendarLogic.shiftText(day.type, day.time)
+            todayBig.text = if (WorkCalendarLogic.isWork(day.type)) {
+                WorkCalendarLogic.shiftText(day.type, day.time)
+            } else {
+                WorkCalendarLogic.daySubText(day)
+            }
             todayBig.setTextColor(WcColors.kind(day.type).text)
         }
 
@@ -462,13 +466,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderBadges() {
         badgesContainer.removeAllViews()
-        val counts = LinkedHashMap<String, MutableList<String>>()
+        val counts = LinkedHashMap<String, MutableList<DayInfo>>()
         for (k in WorkCalendarLogic.KINDS) counts[k] = mutableListOf()
         val prefix = WorkCalendarLogic.monthPrefix(viewYear, viewMonth)
         for (ds in repo.allDates()) {
             if (!ds.startsWith(prefix)) continue
             val d = repo.getDay(ds) ?: continue
-            counts[d.type]?.add(ds)
+            // v1.2.6: 「연차」 배지는 시간단위 연차·근무일 부분 연차를 모두 포함,
+            //        「연장근무」 배지는 단독 연장근무와 근무일 추가 근무 시간을 모두 집계합니다.
+            if (WorkCalendarLogic.hasLeave(d)) counts["연차"]?.add(d)
+            if (WorkCalendarLogic.hasOvertime(d) || WorkCalendarLogic.isOvertime(d.type)) counts["연장근무"]?.add(d)
+            if (d.type != "연차" && d.type != "연장근무") counts[d.type]?.add(d)
         }
         WorkCalendarLogic.KINDS.chunked(4).forEachIndexed { rowIndex, chunk ->
             val row = LinearLayout(this)
@@ -476,9 +484,18 @@ class MainActivity : AppCompatActivity() {
             row.layoutParams = lpMatch().apply { topMargin = if (rowIndex == 0) 0 else dp(6) }
             for ((colIndex, kind) in chunk.withIndex()) {
                 val kc = WcColors.kind(kind)
-                val count = counts[kind]?.size ?: 0
+                val list = counts[kind].orEmpty()
+                val label = WorkStyle.displayLabel(kind)
+                val chipText = when (kind) {
+                    "연차" -> "$label ${WorkCalendarLogic.formatLeaveBalance(WorkCalendarLogic.usedLeaveDays(list))}"
+                    "연장근무" -> {
+                        val totalHours = WorkCalendarLogic.totalOvertimeHours(list)
+                        if (totalHours <= 0.0) "$label 0h" else "$label ${WorkCalendarLogic.formatHoursKorean(totalHours)}"
+                    }
+                    else -> "$label ${list.size}일"
+                }
                 val chip = TextView(this)
-                chip.text = "${WorkStyle.displayLabel(kind)} ${count}일"
+                chip.text = chipText
                 chip.gravity = Gravity.CENTER
                 chip.setTextColor(kc.text)
                 chip.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
@@ -508,19 +525,17 @@ class MainActivity : AppCompatActivity() {
         // v1.2.2: 1년 미만은 월차 1~11일, 1년 이상은 이케아코리아 규정(연 20일 · 매 2년마다 +1일 · 최대 25일)
         val autoEarned = WorkCalendarLogic.earnedLeave(leave.firstWorkDate, go)
         val earned = leave.manualAccrued ?: autoEarned
-        var usedAnnual = 0
+        var usedAnnualDays = 0.0
         var usedSick = 0
         for (ds in repo.allDates()) {
             if (ds > go) continue
-            when (repo.getDay(ds)?.type) {
-                "연차" -> usedAnnual++
-                "병가" -> usedSick++
-                else -> {}
-            }
+            val d = repo.getDay(ds) ?: continue
+            usedAnnualDays += WorkCalendarLogic.leaveDaysOf(d)
+            if (d.type == "병가") usedSick++
         }
-        val remainAnnual = earned - usedAnnual
+        val remainAnnual = earned - usedAnnualDays
         val remainSick = leave.sickAllowance - usedSick
-        leaveAnnualPill.text = "연차 잔여 ${remainAnnual}일"
+        leaveAnnualPill.text = "연차 잔여 ${WorkCalendarLogic.formatLeaveBalance(remainAnnual)}"
         leaveSickPill.text = "병가 잔여 ${remainSick}일"
         leaveAnnualPill.setTextColor(if (remainAnnual < 0) WcColors.SUN else 0xFF15803D.toInt())
         leaveSickPill.setTextColor(if (remainSick < 0) WcColors.SUN else 0xFFBE123C.toInt())
@@ -570,7 +585,12 @@ class MainActivity : AppCompatActivity() {
             }
             row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-            val badge = makeText(WorkCalendarLogic.shiftText(d.type, d.time), 13.5f, kc.text, true)
+            val badgeText = if (WorkCalendarLogic.isWork(d.type)) {
+                WorkCalendarLogic.shiftText(d.type, d.time)
+            } else {
+                WorkCalendarLogic.daySubText(d)
+            }
+            val badge = makeText(badgeText, 13.5f, kc.text, true)
             badge.gravity = Gravity.CENTER
             badge.setPadding(dp(11), dp(4), dp(11), dp(4))
             badge.background = bgRounded(kc.bg, 999f)
@@ -881,7 +901,10 @@ class MainActivity : AppCompatActivity() {
     private fun revertDayFromDialog(ds: String, dialog: BottomSheetDialog) {
         val day = repo.getDay(ds) ?: return
         val orig = day.original ?: return
-        val restored = day.copy(type = orig.type, time = orig.time, userEdited = false)
+        val restored = day.copy(
+            type = orig.type, time = orig.time, userEdited = false,
+            leaveHours = null, leaveStart = null, leaveEnd = null, overtimeHours = null
+        )
         repo.upsertDay(ds, restored)
         dialog.dismiss()
         renderAll()
@@ -1292,11 +1315,15 @@ class MainActivity : AppCompatActivity() {
         day: DayInfo?,
         pendingKind: String?
     ) {
-        val selectedKind = pendingKind ?: day?.type?.ifBlank { "근무" } ?: "근무"
+        val dayKind = day?.type?.takeIf { it.isNotBlank() }
+        val selectedKind = pendingKind ?: dayKind ?: "TPR근무"
         val dayRange = if (day != null && WorkCalendarLogic.isWork(day.type)) WorkCalendarLogic.rangeStartEnd(day.time) else null
         val startTime = dayRange?.start ?: "11:30"
         val endTime = dayRange?.end ?: "20:30"
-        renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime)
+        renderEditTabContent(
+            body, dialog, root, ds, day, selectedKind, startTime, endTime,
+            day?.leaveHours, day?.leaveStart, day?.leaveEnd, day?.overtimeHours
+        )
     }
 
     private fun renderEditTabContent(
@@ -1307,11 +1334,18 @@ class MainActivity : AppCompatActivity() {
         day: DayInfo?,
         selectedKind: String,
         startTime: String,
-        endTime: String
+        endTime: String,
+        leaveHours: Double?,
+        leaveStart: String?,
+        leaveEnd: String?,
+        overtimeHours: Double?
     ) {
         body.removeAllViews()
+        val isWorkKind = WorkCalendarLogic.isWork(selectedKind)
+        val isLeaveKind = selectedKind == "연차"
+        val isOvertimeKind = WorkCalendarLogic.isOvertime(selectedKind)
 
-        // 8개 구분 칩 (4 × 2)
+        // 8개 구분 칩 (4 × 2) — v1.2.6: 「근무」 자리를 「연장근무」로 교체
         WorkCalendarLogic.KINDS.chunked(4).forEachIndexed { rowIdx, rowKinds ->
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
@@ -1335,7 +1369,33 @@ class MainActivity : AppCompatActivity() {
                 chip.layoutParams = lp
                 chip.setOnClickListener {
                     if (kind != selectedKind) {
-                        renderEditTabContent(body, dialog, root, ds, day, kind, startTime, endTime)
+                        var lh = leaveHours
+                        var ls = leaveStart
+                        var le = leaveEnd
+                        var oh = overtimeHours
+                        when {
+                            kind == "OFF" || kind == "병가" -> {
+                                lh = null; ls = null; le = null; oh = null
+                            }
+                            kind == "연차" -> {
+                                // 근무일에 적어 둔 부분 연차(시간·시간대)는 연차로 바꿔도 그대로 살립니다.
+                                oh = null
+                            }
+                            kind == "연장근무" -> {
+                                lh = null; ls = null; le = null
+                                oh = if (oh != null && oh > 0.0) oh else 1.0
+                            }
+                            else -> {
+                                // 근무 구분으로 바꾸면 연차 기록은 부분 연차로 유지합니다.
+                                if (lh != null && lh <= 0.0) lh = null
+                            }
+                        }
+                        renderEditTabContent(
+                            body, dialog, root, ds, day, kind,
+                            if (WorkCalendarLogic.isWork(kind)) startTime else "11:30",
+                            if (WorkCalendarLogic.isWork(kind)) endTime else "20:30",
+                            lh, ls, le, oh
+                        )
                     }
                 }
                 row.addView(chip)
@@ -1372,16 +1432,51 @@ class MainActivity : AppCompatActivity() {
             body.addView(box)
         }
 
-        if ((selectedKind == "연차" || selectedKind == "병가") && day?.type != selectedKind) {
+        if (isLeaveKind && day?.type != "연차") {
             body.addView(
                 makePanelText(
-                    "${selectedKind}를 쓰면 그날은 OFF처럼 하루종일로 표시돼요. 원래 스케줄은 저장해 두니, 취소하면 그대로 되돌릴 수 있어요.",
+                    "연차를 쓰면 그날은 근무 대신 연차로 표시돼요. 사용 시간(1~8시간)과 시간대(선택)를 고르면 그만큼 연차에서 차감되고, 원래 스케줄은 저장해 두니 취소하면 그대로 되돌릴 수 있어요.",
+                    dp(12)
+                )
+            )
+        } else if (selectedKind == "병가" && day?.type != "병가") {
+            body.addView(
+                makePanelText(
+                    "병가를 쓰면 그날은 OFF처럼 하루종일로 표시돼요. 원래 스케줄은 저장해 두니, 취소하면 그대로 되돌릴 수 있어요.",
                     dp(12)
                 )
             )
         }
 
-        if (WorkCalendarLogic.isWork(selectedKind)) {
+        // ── v1.2.6 연차 사용 시간 (1일 = 8시간) + 시간대 ──
+        if (isLeaveKind) {
+            val effectiveHours = (leaveHours ?: WorkCalendarLogic.LEAVE_HOURS_PER_DAY)
+                .coerceIn(1.0, WorkCalendarLogic.LEAVE_HOURS_PER_DAY)
+            body.addView(
+                makeText("🕒 연차 사용 시간 (1일 = 8시간)", 14f, WcColors.TEXT, true),
+                lpMatch().apply { topMargin = dp(16) }
+            )
+            addHourChipRows(
+                body = body,
+                options = WorkCalendarLogic.LEAVE_HOUR_OPTIONS,
+                selected = effectiveHours,
+                labelOf = { h -> leaveChipLabel(h) },
+                onPick = { h ->
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime, h, null, null, overtimeHours)
+                }
+            )
+            body.addView(
+                makeText(
+                    "연차 사용 시간대 (선택) · 시작과 종료를 고르면 사용 시간이 자동으로 계산돼요. 예: 17:30~20:30 → 3시간",
+                    12f, WcColors.DIM, true
+                ),
+                lpMatch().apply { topMargin = dp(10) }
+            )
+            addLeaveRangeFields(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, leaveStart, leaveEnd, overtimeHours)
+        }
+
+        // ── v1.2.6 근무 시간 ──
+        if (isWorkKind) {
             val quickRow = LinearLayout(this)
             quickRow.orientation = LinearLayout.HORIZONTAL
             quickRow.layoutParams = lpMatch().apply { topMargin = dp(16) }
@@ -1394,7 +1489,7 @@ class MainActivity : AppCompatActivity() {
                 qb.setPadding(dp(14), dp(8), dp(14), dp(8))
                 qb.background = if (selected) bgRounded(WcColors.NAVY, 999f) else bgRounded(WcColors.PANEL, 999f)
                 qb.setOnClickListener {
-                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, qs, qe)
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, qs, qe, leaveHours, leaveStart, leaveEnd, overtimeHours)
                 }
                 val lp = lpWrap()
                 lp.marginStart = if (idx == 0) 0 else dp(8)
@@ -1407,7 +1502,7 @@ class MainActivity : AppCompatActivity() {
             timeRow.layoutParams = lpMatch().apply { topMargin = dp(14) }
             timeRow.addView(
                 makeTimeField("시작 시간", startTime) { newValue ->
-                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, newValue, endTime)
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, newValue, endTime, leaveHours, leaveStart, leaveEnd, overtimeHours)
                 },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
@@ -1415,20 +1510,86 @@ class MainActivity : AppCompatActivity() {
             endLp.marginStart = dp(12)
             timeRow.addView(
                 makeTimeField("종료 시간", endTime) { newValue ->
-                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, newValue)
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, newValue, leaveHours, leaveStart, leaveEnd, overtimeHours)
                 },
                 endLp
             )
             body.addView(timeRow)
+
+            // 근무일 부분 연차 (선택) — 기존 근무는 그대로 두고 연차 시간만 덧붙입니다.
+            body.addView(
+                makeText("🌿 부분 연차 (선택 · 기존 근무는 그대로 유지)", 14f, WcColors.TEXT, true),
+                lpMatch().apply { topMargin = dp(18) }
+            )
+            body.addView(
+                makeText(
+                    "근무일에 시간단위 연차를 함께 쓸 수 있어요. 시간만 고르거나, 아래에서 시간대를 골라 자동 계산할 수도 있어요.",
+                    12f, WcColors.DIM, true
+                ),
+                lpMatch().apply { topMargin = dp(6) }
+            )
+            val partialOptions = listOf<Double?>(null) + WorkCalendarLogic.LEAVE_HOUR_OPTIONS.filter { it < WorkCalendarLogic.LEAVE_HOURS_PER_DAY }
+            addNullableHourChipRows(
+                body = body,
+                options = partialOptions,
+                selected = leaveHours,
+                labelOf = { h -> if (h == null) "없음" else leaveChipLabel(h) },
+                onPick = { h ->
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime, h, null, null, overtimeHours)
+                }
+            )
+            addLeaveRangeFields(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, leaveStart, leaveEnd, overtimeHours)
         }
 
-        val isAllDay = !WorkCalendarLogic.isWork(selectedKind)
+        // ── v1.2.6 연장근무 시간 ──
+        if (isOvertimeKind) {
+            val effectiveOt = (overtimeHours ?: 1.0).coerceAtLeast(0.5)
+            body.addView(
+                makeText("⏱ 연장근무 시간", 14f, WcColors.TEXT, true),
+                lpMatch().apply { topMargin = dp(16) }
+            )
+            body.addView(
+                makeText(
+                    "추가로 일한 시간을 고르면 하단 「연장근무」 배지에 시간 합계로 쌓여요. 달력에는 +2h 처럼 표시돼요.",
+                    12f, WcColors.DIM, true
+                ),
+                lpMatch().apply { topMargin = dp(6) }
+            )
+            addOvertimeChipRows(
+                body = body,
+                selected = effectiveOt,
+                showNone = false,
+                onPick = { h ->
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime, null, null, null, h)
+                },
+                onDirect = {
+                    promptOvertimeDirectInput(body, dialog, root, ds, day, selectedKind, startTime, endTime, null, null, null, overtimeHours)
+                }
+            )
+        } else if (isWorkKind) {
+            body.addView(
+                makeText("⏱ 추가 근무 시간 (연장근무 · 선택)", 14f, WcColors.TEXT, true),
+                lpMatch().apply { topMargin = dp(18) }
+            )
+            addOvertimeChipRows(
+                body = body,
+                selected = overtimeHours ?: 0.0,
+                showNone = true,
+                onPick = { h ->
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, leaveStart, leaveEnd, if (h <= 0.0) null else h)
+                },
+                onDirect = {
+                    promptOvertimeDirectInput(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, leaveStart, leaveEnd, overtimeHours)
+                }
+            )
+        }
+
         val saveBtn = makeText("저장", 16f, Color.WHITE, true)
         saveBtn.gravity = Gravity.CENTER
         saveBtn.setPadding(0, dp(14), 0, dp(14))
         saveBtn.background = bgRounded(WcColors.NAVY, 16f)
         saveBtn.setOnClickListener {
-            if (!isAllDay) {
+            if (isWorkKind) {
                 if (startTime.isBlank() || endTime.isBlank()) {
                     toast("시작 시간과 종료 시간을 입력해 주세요.")
                     return@setOnClickListener
@@ -1438,15 +1599,69 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
             }
-            val newTime = if (isAllDay) "하루종일" else "$startTime~$endTime"
+            val hasLS = !leaveStart.isNullOrBlank()
+            val hasLE = !leaveEnd.isNullOrBlank()
+            if ((isLeaveKind || isWorkKind) && hasLS != hasLE) {
+                toast("연차 시작 시간과 종료 시간을 모두 골라 주세요.")
+                return@setOnClickListener
+            }
+            var outLeaveHours: Double? = null
+            var outLeaveStart: String? = null
+            var outLeaveEnd: String? = null
+            var outOvertime: Double? = null
+            val newTime: String
+            when {
+                isWorkKind -> {
+                    newTime = "$startTime~$endTime"
+                    val lh = leaveHours
+                    if (lh != null && lh > 0.0) {
+                        outLeaveHours = lh.coerceIn(0.5, WorkCalendarLogic.LEAVE_HOURS_PER_DAY)
+                        if (hasLS && hasLE) {
+                            outLeaveStart = leaveStart
+                            outLeaveEnd = leaveEnd
+                        }
+                    }
+                    val oh = overtimeHours
+                    if (oh != null && oh > 0.0) outOvertime = oh
+                }
+                isLeaveKind -> {
+                    newTime = "하루종일"
+                    var h = leaveHours
+                    if (hasLS && hasLE) {
+                        h = WorkCalendarLogic.hoursBetween(leaveStart, leaveEnd) ?: h
+                    }
+                    outLeaveHours = (h ?: WorkCalendarLogic.LEAVE_HOURS_PER_DAY)
+                        .coerceIn(1.0, WorkCalendarLogic.LEAVE_HOURS_PER_DAY)
+                    if (hasLS && hasLE) {
+                        outLeaveStart = leaveStart
+                        outLeaveEnd = leaveEnd
+                    }
+                }
+                isOvertimeKind -> {
+                    newTime = "하루종일"
+                    outOvertime = (overtimeHours ?: 1.0).coerceIn(0.5, WorkCalendarLogic.MAX_OVERTIME_HOURS)
+                }
+                else -> {
+                    newTime = "하루종일"
+                }
+            }
             val prev = repo.getDay(ds)
             val original = prev?.original
-            val updated = (prev ?: DayInfo()).copy(type = selectedKind, time = newTime, original = original, userEdited = true)
+            val updated = (prev ?: DayInfo()).copy(
+                type = selectedKind,
+                time = newTime,
+                original = original,
+                userEdited = true,
+                leaveHours = outLeaveHours,
+                leaveStart = outLeaveStart,
+                leaveEnd = outLeaveEnd,
+                overtimeHours = outOvertime
+            )
             repo.upsertDay(ds, updated)
             dialog.dismiss()
             renderAll()
             updateWidgets()
-            toast("${WorkCalendarLogic.dateTitle(ds)} 일정을 ${WorkCalendarLogic.shiftText(selectedKind, newTime)}로 저장했어요.")
+            toast("${WorkCalendarLogic.dateTitle(ds)} 일정을 ${WorkCalendarLogic.daySubText(updated)}로 저장했어요.")
         }
         body.addView(saveBtn, lpMatch().apply { topMargin = dp(20) })
 
@@ -1463,6 +1678,286 @@ class MainActivity : AppCompatActivity() {
             }
             body.addView(deleteBtn, lpMatch().apply { topMargin = dp(6) })
         }
+    }
+
+    private fun leaveChipLabel(hours: Double): String = when {
+        kotlin.math.abs(hours - 4.0) < 0.001 -> "4시간 반차"
+        kotlin.math.abs(hours - 8.0) < 0.001 -> "8시간 전일"
+        else -> WorkCalendarLogic.formatHoursKorean(hours)
+    }
+
+    private fun addHourChipRows(
+        body: LinearLayout,
+        options: List<Double>,
+        selected: Double?,
+        labelOf: (Double) -> String,
+        onPick: (Double) -> Unit
+    ) {
+        val kc = WcColors.kind("연차")
+        options.chunked(4).forEachIndexed { rowIdx, rowOpts ->
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.layoutParams = lpMatch().apply { topMargin = if (rowIdx == 0) dp(8) else dp(6) }
+            for ((idx, h) in rowOpts.withIndex()) {
+                val isSel = selected != null && kotlin.math.abs(selected - h) < 0.001
+                val chip = makeText(labelOf(h), 12.5f, if (isSel) Color.WHITE else kc.text, true)
+                chip.gravity = Gravity.CENTER
+                chip.isSingleLine = false
+                chip.maxLines = 2
+                chip.includeFontPadding = false
+                chip.background = if (isSel) bgRounded(kc.solid, 14f) else bgRounded(kc.bg, 14f)
+                chip.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+                val lp = LinearLayout.LayoutParams(0, dp(38), 1f)
+                lp.marginStart = if (idx == 0) 0 else dp(6)
+                chip.layoutParams = lp
+                chip.setOnClickListener { onPick(h) }
+                row.addView(chip)
+            }
+            for (idx in rowOpts.size until 4) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                    marginStart = if (idx == 0) 0 else dp(6)
+                })
+            }
+            body.addView(row)
+        }
+    }
+
+    private fun addNullableHourChipRows(
+        body: LinearLayout,
+        options: List<Double?>,
+        selected: Double?,
+        labelOf: (Double?) -> String,
+        onPick: (Double?) -> Unit
+    ) {
+        val kc = WcColors.kind("연차")
+        options.chunked(4).forEachIndexed { rowIdx, rowOpts ->
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.layoutParams = lpMatch().apply { topMargin = if (rowIdx == 0) dp(8) else dp(6) }
+            for ((idx, h) in rowOpts.withIndex()) {
+                val isSel = if (h == null) selected == null || selected <= 0.0 else selected != null && kotlin.math.abs(selected - h) < 0.001
+                val chip = makeText(labelOf(h), 12.5f, if (isSel) Color.WHITE else kc.text, true)
+                chip.gravity = Gravity.CENTER
+                chip.isSingleLine = false
+                chip.maxLines = 2
+                chip.includeFontPadding = false
+                chip.background = if (isSel) bgRounded(kc.solid, 14f) else bgRounded(kc.bg, 14f)
+                chip.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+                val lp = LinearLayout.LayoutParams(0, dp(38), 1f)
+                lp.marginStart = if (idx == 0) 0 else dp(6)
+                chip.layoutParams = lp
+                chip.setOnClickListener { onPick(h) }
+                row.addView(chip)
+            }
+            for (idx in rowOpts.size until 4) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                    marginStart = if (idx == 0) 0 else dp(6)
+                })
+            }
+            body.addView(row)
+        }
+    }
+
+    private fun addOvertimeChipRows(
+        body: LinearLayout,
+        selected: Double,
+        showNone: Boolean,
+        onPick: (Double) -> Unit,
+        onDirect: () -> Unit
+    ) {
+        val kc = WcColors.kind("연장근무")
+        val labels = ArrayList<Pair<Double, String>>()
+        if (showNone) labels.add(0.0 to "없음")
+        for (h in WorkCalendarLogic.OVERTIME_HOUR_OPTIONS) {
+            labels.add(h to "${if (h == Math.floor(h)) h.toInt().toString() else h.toString()}h")
+        }
+        val total = labels.size + 1
+        val rows = (total + 3) / 4
+        for (rowIdx in 0 until rows) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.layoutParams = lpMatch().apply { topMargin = if (rowIdx == 0) dp(8) else dp(6) }
+            for (col in 0 until 4) {
+                val pos = rowIdx * 4 + col
+                val lp = LinearLayout.LayoutParams(0, dp(36), 1f)
+                lp.marginStart = if (col == 0) 0 else dp(6)
+                if (pos < labels.size) {
+                    val (h, label) = labels[pos]
+                    val isSel = if (h == 0.0) selected <= 0.0 else kotlin.math.abs(selected - h) < 0.001
+                    val chip = makeText(label, 12.5f, if (isSel) Color.WHITE else kc.text, true)
+                    chip.gravity = Gravity.CENTER
+                    chip.includeFontPadding = false
+                    chip.background = if (isSel) bgRounded(kc.solid, 14f) else bgRounded(kc.bg, 14f)
+                    chip.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+                    chip.layoutParams = lp
+                    chip.setOnClickListener { onPick(h) }
+                    row.addView(chip)
+                } else if (pos == labels.size) {
+                    val direct = makeText("직접 입력", 12f, kc.text, true)
+                    direct.gravity = Gravity.CENTER
+                    direct.includeFontPadding = false
+                    direct.background = bgRounded(WcColors.WHITE, 14f, kc.solid, 1.2f)
+                    direct.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+                    direct.layoutParams = lp
+                    direct.setOnClickListener { onDirect() }
+                    row.addView(direct)
+                } else {
+                    row.addView(View(this), lp)
+                }
+            }
+            body.addView(row)
+        }
+    }
+
+    private fun addLeaveRangeFields(
+        body: LinearLayout,
+        dialog: BottomSheetDialog,
+        root: LinearLayout,
+        ds: String,
+        day: DayInfo?,
+        selectedKind: String,
+        startTime: String,
+        endTime: String,
+        leaveHours: Double?,
+        leaveStart: String?,
+        leaveEnd: String?,
+        overtimeHours: Double?
+    ) {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.layoutParams = lpMatch().apply { topMargin = dp(10) }
+        row.addView(
+            makeOptionalTimeField("연차 시작", leaveStart, 17 * 60) { v ->
+                applyLeaveRange(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, v, leaveEnd, overtimeHours)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val endLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        endLp.marginStart = dp(12)
+        row.addView(
+            makeOptionalTimeField("연차 종료", leaveEnd, 20 * 60 + 30) { v ->
+                applyLeaveRange(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, leaveStart, v, overtimeHours)
+            },
+            endLp
+        )
+        body.addView(row)
+        val hasRange = !leaveStart.isNullOrBlank() && !leaveEnd.isNullOrBlank()
+        if (hasRange) {
+            val h = WorkCalendarLogic.hoursBetween(leaveStart, leaveEnd) ?: leaveHours ?: 0.0
+            val clear = makeText("연차 시간대 지우기 (${leaveStart}~${leaveEnd} · ${WorkCalendarLogic.formatHoursKorean(h)})", 12f, WcColors.NAVY, true)
+            clear.gravity = Gravity.CENTER
+            clear.setPadding(dp(10), dp(7), dp(10), dp(7))
+            clear.background = bgRounded(WcColors.PANEL, 12f)
+            clear.setOnClickListener {
+                applyLeaveRange(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, null, null, overtimeHours)
+            }
+            body.addView(clear, lpMatch().apply { topMargin = dp(8) })
+        } else if (!leaveStart.isNullOrBlank() || !leaveEnd.isNullOrBlank()) {
+            body.addView(
+                makeText("나머지 시간도 골라 주세요. 시작·종료를 모두 고르면 사용 시간이 자동 계산돼요.", 12f, WcColors.DIM, true),
+                lpMatch().apply { topMargin = dp(6) }
+            )
+        }
+    }
+
+    private fun makeOptionalTimeField(
+        label: String,
+        value: String?,
+        defaultMinutes: Int,
+        onChange: (String) -> Unit
+    ): LinearLayout {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.addView(makeText(label, 14f, WcColors.DIM, true))
+        val hasValue = !value.isNullOrBlank()
+        val field = makeText(if (hasValue) value!! else "선택", 18f, if (hasValue) WcColors.TEXT else WcColors.DIM, true)
+        field.gravity = Gravity.CENTER_VERTICAL
+        field.setPadding(dp(12), dp(12), dp(12), dp(12))
+        field.background = bgRounded(WcColors.PANEL, 16f, WcColors.BORDER, 1f)
+        field.isClickable = true
+        field.setOnClickListener {
+            val cur = WorkCalendarLogic.toMin(value) ?: defaultMinutes
+            TimePickerDialog(this, { _, hour, minute ->
+                onChange(String.format(Locale.US, "%02d:%02d", hour, minute))
+            }, cur / 60, cur % 60, true).show()
+        }
+        col.addView(field, lpMatch().apply { topMargin = dp(4) })
+        return col
+    }
+
+    private fun applyLeaveRange(
+        body: LinearLayout,
+        dialog: BottomSheetDialog,
+        root: LinearLayout,
+        ds: String,
+        day: DayInfo?,
+        selectedKind: String,
+        startTime: String,
+        endTime: String,
+        leaveHours: Double?,
+        newStart: String?,
+        newEnd: String?,
+        overtimeHours: Double?
+    ) {
+        val s = newStart?.takeIf { it.isNotBlank() }
+        val e = newEnd?.takeIf { it.isNotBlank() }
+        if (s == null && e == null) {
+            renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, null, null, overtimeHours)
+            return
+        }
+        if (s != null && e != null) {
+            val h = WorkCalendarLogic.hoursBetween(s, e)
+            if (h == null || h < 1.0 - 0.001 || h > WorkCalendarLogic.LEAVE_HOURS_PER_DAY + 0.001) {
+                toast("연차 시간은 1시간~8시간 사이로 골라 주세요.")
+                return
+            }
+            renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime, h, s, e, overtimeHours)
+        } else {
+            // 한쪽만 고른 상태 — 사용 시간 칩 선택은 유지한 채 시간대만 기록
+            renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, s, e, overtimeHours)
+        }
+    }
+
+    private fun promptOvertimeDirectInput(
+        body: LinearLayout,
+        dialog: BottomSheetDialog,
+        root: LinearLayout,
+        ds: String,
+        day: DayInfo?,
+        selectedKind: String,
+        startTime: String,
+        endTime: String,
+        leaveHours: Double?,
+        leaveStart: String?,
+        leaveEnd: String?,
+        overtimeHours: Double?
+    ) {
+        val edit = EditText(this)
+        edit.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        edit.hint = "예: 2 또는 2.5"
+        edit.setText(overtimeHours?.let { if (it == Math.floor(it)) it.toInt().toString() else it.toString() } ?: "")
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        edit.setTextColor(WcColors.TEXT)
+        edit.setHintTextColor(WcColors.DIM)
+        edit.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        edit.setPadding(dp(14), dp(12), dp(14), dp(12))
+        edit.background = bgRounded(WcColors.PANEL, 14f, WcColors.BORDER, 1f)
+        val wrap = FrameLayout(this)
+        wrap.setPadding(dp(20), dp(8), dp(20), 0)
+        wrap.addView(edit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        AlertDialog.Builder(this)
+            .setTitle("연장근무 시간 직접 입력 (시간)")
+            .setView(wrap)
+            .setPositiveButton("확인") { _, _ ->
+                val v = edit.text.toString().trim().replace(",", ".").toDoubleOrNull()
+                if (v == null || v <= 0.0 || v > WorkCalendarLogic.MAX_OVERTIME_HOURS) {
+                    toast("연장근무 시간은 0.5~12시간 사이로 입력해 주세요.")
+                } else {
+                    renderEditTabContent(body, dialog, root, ds, day, selectedKind, startTime, endTime, leaveHours, leaveStart, leaveEnd, v)
+                }
+            }
+            .setNegativeButton("취소", null)
+            .show()
     }
 
     // ── 동료 상세 ──
@@ -1753,7 +2248,18 @@ class MainActivity : AppCompatActivity() {
     private fun renderDateListModalContent(dialog: BottomSheetDialog, root: LinearLayout, kind: String) {
         root.removeAllViews()
         val prefix = WorkCalendarLogic.monthPrefix(viewYear, viewMonth)
-        val dates = repo.allDates().filter { ds -> ds.startsWith(prefix) && repo.getDay(ds)?.type == kind }
+        val dates = repo.allDates().filter { ds ->
+            if (!ds.startsWith(prefix)) return@filter false
+            val d = repo.getDay(ds) ?: return@filter false
+            when (kind) {
+                "연차" -> WorkCalendarLogic.hasLeave(d)
+                "연장근무" -> WorkCalendarLogic.hasOvertime(d) || WorkCalendarLogic.isOvertime(d.type)
+                else -> d.type == kind
+            }
+        }
+        val monthDays = dates.mapNotNull { repo.getDay(it) }
+        val overtimeCount = monthDays.count { WorkCalendarLogic.hasOvertime(it) || WorkCalendarLogic.isOvertime(it.type) }
+        val overtimeTotal = WorkCalendarLogic.totalOvertimeHours(monthDays)
         val kc = WcColors.kind(kind)
         val kindLabel = WorkStyle.displayLabel(kind)
 
@@ -1761,7 +2267,12 @@ class MainActivity : AppCompatActivity() {
         headRow.orientation = LinearLayout.HORIZONTAL
         headRow.gravity = Gravity.CENTER_VERTICAL
         headRow.addView(makeText("${viewYear}년 ${viewMonth}월", 20f, WcColors.TEXT, true))
-        val pill = makeText("${kindLabel} ${dates.size}일", 14f, kc.text, true)
+        val pillText = when (kind) {
+            "연차" -> "${kindLabel} ${WorkCalendarLogic.formatLeaveBalance(WorkCalendarLogic.usedLeaveDays(monthDays))}"
+            "연장근무" -> "${kindLabel} ${overtimeCount}일"
+            else -> "${kindLabel} ${dates.size}일"
+        }
+        val pill = makeText(pillText, 13f, kc.text, true)
         pill.setPadding(dp(10), dp(3), dp(10), dp(3))
         pill.background = bgRounded(kc.bg, 999f)
         pill.isSingleLine = true
@@ -1778,8 +2289,9 @@ class MainActivity : AppCompatActivity() {
         root.addView(headRow, lpMatch())
 
         val subText = when (kind) {
-            "연차" -> "${kindLabel} 사용한 날"
+            "연차" -> "${kindLabel} 사용한 날 (시간단위 연차·부분 연차 포함)"
             "병가" -> "${kindLabel} 사용한 날"
+            "연장근무" -> "${kindLabel} 기록한 날"
             "OFF" -> "쉰 날"
             else -> "${kindLabel}한 날"
         }
@@ -1787,6 +2299,14 @@ class MainActivity : AppCompatActivity() {
             makeText("$subText" + "이에요. 날짜를 누르면 그날 상세가 떠요.", 14f, WcColors.DIM, true),
             lpMatch().apply { topMargin = dp(6) }
         )
+        if (kind == "연장근무") {
+            val totalText = if (overtimeTotal <= 0.0) "이번 달 총 연장근무 0h"
+            else "이번 달 총 연장근무 ${WorkCalendarLogic.formatHoursKorean(overtimeTotal)} · ${overtimeCount}일"
+            val sumTv = makeText(totalText, 13.5f, kc.text, true)
+            sumTv.setPadding(dp(12), dp(8), dp(12), dp(8))
+            sumTv.background = bgRounded(kc.bg, 12f)
+            root.addView(sumTv, lpMatch().apply { topMargin = dp(8) })
+        }
 
         // ── v1.2.3 🏷 표시 이름 변경 (내부 타입 키는 그대로 두고 화면에 보이는 이름만 바꿉니다) ──
         val labelBox = LinearLayout(this)
@@ -1904,8 +2424,107 @@ class MainActivity : AppCompatActivity() {
         colorHead.addView(resetColorBtn, lpWrap())
         colorBox.addView(colorHead, lpMatch())
 
+        addColorPresetRows(
+            colorBox,
+            "파스텔 (${WcColors.COLOR_PRESETS.count { !it.vivid }})",
+            WcColors.COLOR_PRESETS.filter { !it.vivid },
+            activePresetId, kind, dialog, root
+        )
+        addColorPresetRows(
+            colorBox,
+            "비비드 · 진한 색 (${WcColors.COLOR_PRESETS.count { it.vivid }})",
+            WcColors.COLOR_PRESETS.filter { it.vivid },
+            activePresetId, kind, dialog, root
+        )
+        root.addView(colorBox, lpMatch().apply { topMargin = dp(10) })
+
+        if (dates.isEmpty()) {
+            val empty = makeText("${viewMonth}월에는 ${kindLabel} 기록이 없어요.", 14f, WcColors.DIM, true)
+            empty.gravity = Gravity.CENTER
+            empty.setPadding(0, dp(40), 0, dp(40))
+            root.addView(empty, lpMatch().apply { topMargin = dp(8) })
+        } else {
+            val todayStr = today.toString()
+            for ((idx, ds) in dates.withIndex()) {
+                val d = repo.getDay(ds)
+                val holiday = repo.getHoliday(ds)
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(0, dp(12), 0, dp(12))
+                row.isClickable = true
+                row.setOnClickListener {
+                    dialog.dismiss()
+                    showDayDetail(ds)
+                }
+
+                val ssb = SpannableStringBuilder(WorkCalendarLogic.dateTitle(ds))
+                if (!holiday.isNullOrBlank()) {
+                    val hStart = ssb.length
+                    ssb.append(" $holiday")
+                    ssb.setSpan(ForegroundColorSpan(WcColors.SUN), hStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(StyleSpan(Typeface.BOLD), hStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                if (ds == todayStr) {
+                    val tStart = ssb.length
+                    ssb.append("  오늘")
+                    ssb.setSpan(ForegroundColorSpan(WcColors.NAVY), tStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                row.addView(
+                    makeText(ssb, 15f, WcColors.TEXT, true),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
+
+                val timeText = when {
+                    kind == "연차" -> WorkCalendarLogic.leaveUsageText(d)
+                    kind == "연장근무" -> {
+                        val ot = WorkCalendarLogic.overtimeHoursOf(d)
+                        if (ot > 0.0) "추가 ${WorkCalendarLogic.formatHoursKorean(ot)}"
+                        else {
+                            val w = if (d != null && WorkCalendarLogic.isWork(d.type)) d.time else "하루종일"
+                            w
+                        }
+                    }
+                    d != null && WorkCalendarLogic.isWork(d.type) -> d.time
+                    else -> "하루종일"
+                }
+                val timePill = makeText(timeText, 12.5f, kc.text, true)
+                timePill.setPadding(dp(10), dp(4), dp(10), dp(4))
+                timePill.background = bgRounded(kc.bg, 999f)
+                timePill.isSingleLine = true
+                row.addView(timePill, lpWrap())
+                val chev = makeText("›", 15f, WcColors.DIM, true)
+                val clp = lpWrap()
+                clp.marginStart = dp(6)
+                row.addView(chev, clp)
+
+                root.addView(row, lpMatch())
+                if (idx < dates.size - 1) {
+                    val divider = View(this)
+                    divider.setBackgroundColor(WcColors.BORDER)
+                    root.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+                }
+            }
+        }
+    }
+
+    // ── v1.2.6 색상 팔레트 (파스텔 24 + 비비드·진한 색 16) ──
+
+    private fun addColorPresetRows(
+        colorBox: LinearLayout,
+        title: String,
+        presets: List<WcColors.KindPreset>,
+        activePresetId: String?,
+        kind: String,
+        dialog: BottomSheetDialog,
+        root: LinearLayout
+    ) {
+        colorBox.addView(
+            makeText(title, 12.5f, WcColors.DIM, true),
+            lpMatch().apply { topMargin = dp(12) }
+        )
         val cols = 6
-        WcColors.COLOR_PRESETS.chunked(cols).forEachIndexed { _, chunk ->
+        presets.chunked(cols).forEachIndexed { _, chunk ->
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             val rowLp = lpMatch()
@@ -1946,64 +2565,6 @@ class MainActivity : AppCompatActivity() {
             }
             colorBox.addView(row, rowLp)
         }
-        root.addView(colorBox, lpMatch().apply { topMargin = dp(10) })
-
-        if (dates.isEmpty()) {
-            val empty = makeText("${viewMonth}월에는 ${kindLabel} 기록이 없어요.", 14f, WcColors.DIM, true)
-            empty.gravity = Gravity.CENTER
-            empty.setPadding(0, dp(40), 0, dp(40))
-            root.addView(empty, lpMatch().apply { topMargin = dp(8) })
-        } else {
-            val todayStr = today.toString()
-            for ((idx, ds) in dates.withIndex()) {
-                val d = repo.getDay(ds)
-                val holiday = repo.getHoliday(ds)
-                val row = LinearLayout(this)
-                row.orientation = LinearLayout.HORIZONTAL
-                row.gravity = Gravity.CENTER_VERTICAL
-                row.setPadding(0, dp(12), 0, dp(12))
-                row.isClickable = true
-                row.setOnClickListener {
-                    dialog.dismiss()
-                    showDayDetail(ds)
-                }
-
-                val ssb = SpannableStringBuilder(WorkCalendarLogic.dateTitle(ds))
-                if (!holiday.isNullOrBlank()) {
-                    val hStart = ssb.length
-                    ssb.append(" $holiday")
-                    ssb.setSpan(ForegroundColorSpan(WcColors.SUN), hStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    ssb.setSpan(StyleSpan(Typeface.BOLD), hStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                if (ds == todayStr) {
-                    val tStart = ssb.length
-                    ssb.append("  오늘")
-                    ssb.setSpan(ForegroundColorSpan(WcColors.NAVY), tStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                row.addView(
-                    makeText(ssb, 15f, WcColors.TEXT, true),
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                )
-
-                val timeText = if (d != null && WorkCalendarLogic.isWork(d.type)) d.time else "하루종일"
-                val timePill = makeText(timeText, 13f, kc.text, true)
-                timePill.setPadding(dp(10), dp(4), dp(10), dp(4))
-                timePill.background = bgRounded(kc.bg, 999f)
-                timePill.isSingleLine = true
-                row.addView(timePill, lpWrap())
-                val chev = makeText("›", 15f, WcColors.DIM, true)
-                val clp = lpWrap()
-                clp.marginStart = dp(6)
-                row.addView(chev, clp)
-
-                root.addView(row, lpMatch())
-                if (idx < dates.size - 1) {
-                    val divider = View(this)
-                    divider.setBackgroundColor(WcColors.BORDER)
-                    root.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
-                }
-            }
-        }
     }
 
     // ── 연차(월차)·병가 모달 ──
@@ -2022,10 +2583,20 @@ class MainActivity : AppCompatActivity() {
         val todayStr = today.toString()
         val autoAccrued = WorkCalendarLogic.earnedLeave(leave.firstWorkDate, today)
         val usedList = ArrayList<Pair<String, DayInfo>>()
+        val allDayInfos = ArrayList<DayInfo>()
         for (ds in repo.allDates()) {
             val d = repo.getDay(ds) ?: continue
-            if (d.type == "연차" || d.type == "병가") usedList.add(ds to d)
+            allDayInfos.add(d)
+            // v1.2.6: 시간단위 연차와 근무일의 부분 연차도 사용 내역에 포함합니다.
+            if (d.type == "연차" || d.type == "병가" || (WorkCalendarLogic.hasLeave(d) && d.type != "병가")) {
+                usedList.add(ds to d)
+            }
         }
+        val usedAnnualDays = WorkCalendarLogic.usedLeaveDays(allDayInfos)
+        val earnedAnnual = (leave.manualAccrued ?: autoAccrued).toDouble()
+        val remainAnnualDays = earnedAnnual - usedAnnualDays
+        val usedSickCount = allDayInfos.count { it.type == "병가" }
+        val remainSickDays = leave.sickAllowance - usedSickCount
 
         val headRow = LinearLayout(this)
         headRow.orientation = LinearLayout.HORIZONTAL
@@ -2051,6 +2622,17 @@ class MainActivity : AppCompatActivity() {
         val introTv = makeText(intro.toString(), 14f, WcColors.DIM, false)
         introTv.setLineSpacing(0f, 1.3f)
         root.addView(introTv, lpMatch().apply { topMargin = dp(10) })
+
+        // v1.2.6: 시간단위 잔여·사용 요약 (1일 = 8시간)
+        val summary = makeText(
+            "연차 잔여 ${WorkCalendarLogic.formatLeaveBalance(remainAnnualDays)} · 사용 ${WorkCalendarLogic.formatLeaveBalance(usedAnnualDays)} (발생 ${WorkCalendarLogic.formatLeaveBalance(earnedAnnual)})\n" +
+                "병가 잔여 ${remainSickDays}일 (사용 ${usedSickCount}일)",
+            14f, WcColors.TEXT, true
+        )
+        summary.setPadding(dp(14), dp(12), dp(14), dp(12))
+        summary.background = bgRounded(WcColors.LEAVE.bg, 16f)
+        summary.setLineSpacing(0f, 1.25f)
+        root.addView(summary, lpMatch().apply { topMargin = dp(10) })
 
         val boxText = StringBuilder()
         val fw = WorkCalendarLogic.parseDate(leave.firstWorkDate)
@@ -2151,33 +2733,62 @@ class MainActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 )
                 val kc = WcColors.kind(d.type)
-                val pill = makeText(WorkCalendarLogic.shiftText(d.type, d.time), 12f, kc.text, true)
+                val isPartialOnWork = d.type != "연차" && d.type != "병가" && WorkCalendarLogic.hasLeave(d)
+                val pillText = when {
+                    d.type == "연차" -> WorkCalendarLogic.leaveUsageText(d)
+                    d.type == "병가" -> WorkCalendarLogic.shiftText(d.type, d.time, d.leaveHours, d.leaveStart, d.leaveEnd)
+                    isPartialOnWork -> "연차 ${WorkCalendarLogic.leaveUsageText(d)}"
+                    else -> WorkCalendarLogic.daySubText(d)
+                }
+                val pillKc = if (isPartialOnWork) WcColors.kind("연차") else kc
+                val pill = makeText(pillText, 11.5f, pillKc.text, true)
                 pill.setPadding(dp(10), dp(2), dp(10), dp(2))
-                pill.background = bgRounded(kc.bg, 999f)
+                pill.background = bgRounded(pillKc.bg, 999f)
                 pill.isSingleLine = true
                 row1.addView(pill, lpWrap())
                 item.addView(row1, lpMatch())
 
-                val orig = WorkCalendarLogic.originalText(d)
-                if (orig != null) {
+                if (isPartialOnWork) {
                     val row2 = LinearLayout(this)
                     row2.orientation = LinearLayout.HORIZONTAL
                     row2.gravity = Gravity.CENTER_VERTICAL
                     row2.layoutParams = lpMatch().apply { topMargin = dp(4) }
                     row2.addView(
-                        makeText("원래 스케줄: $orig", 12f, WcColors.DIM, true),
+                        makeText("근무: ${WorkCalendarLogic.shiftText(d.type, d.time)}", 12f, WcColors.DIM, true),
                         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     )
-                    val cancel = makeText("${WorkStyle.displayLabel(d.type)} 취소·원래대로", 12f, Color.WHITE, true)
+                    val cancel = makeText("부분 연차 취소", 12f, Color.WHITE, true)
                     cancel.gravity = Gravity.CENTER
                     cancel.setPadding(dp(12), dp(6), dp(12), dp(6))
                     cancel.background = bgRounded(WcColors.LEAVE.solid, 999f)
                     cancel.isSingleLine = true
                     cancel.setOnClickListener {
-                        revertFromLeaveModal(ds, dialog, root)
+                        clearPartialLeave(ds, dialog, root)
                     }
                     row2.addView(cancel, lpWrap())
                     item.addView(row2)
+                } else {
+                    val orig = WorkCalendarLogic.originalText(d)
+                    if (orig != null) {
+                        val row2 = LinearLayout(this)
+                        row2.orientation = LinearLayout.HORIZONTAL
+                        row2.gravity = Gravity.CENTER_VERTICAL
+                        row2.layoutParams = lpMatch().apply { topMargin = dp(4) }
+                        row2.addView(
+                            makeText("원래 스케줄: $orig", 12f, WcColors.DIM, true),
+                            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        )
+                        val cancel = makeText("${WorkStyle.displayLabel(d.type)} 취소·원래대로", 12f, Color.WHITE, true)
+                        cancel.gravity = Gravity.CENTER
+                        cancel.setPadding(dp(12), dp(6), dp(12), dp(6))
+                        cancel.background = bgRounded(WcColors.LEAVE.solid, 999f)
+                        cancel.isSingleLine = true
+                        cancel.setOnClickListener {
+                            revertFromLeaveModal(ds, dialog, root)
+                        }
+                        row2.addView(cancel, lpWrap())
+                        item.addView(row2)
+                    }
                 }
                 root.addView(item)
             }
@@ -2276,11 +2887,24 @@ class MainActivity : AppCompatActivity() {
     private fun revertFromLeaveModal(ds: String, dialog: BottomSheetDialog, root: LinearLayout) {
         val day = repo.getDay(ds) ?: return
         val orig = day.original ?: return
-        val restored = day.copy(type = orig.type, time = orig.time, userEdited = false)
+        val restored = day.copy(
+            type = orig.type, time = orig.time, userEdited = false,
+            leaveHours = null, leaveStart = null, leaveEnd = null, overtimeHours = null
+        )
         repo.upsertDay(ds, restored)
         renderAll()
         updateWidgets()
         toast("${WorkCalendarLogic.dateTitle(ds)} 원래 스케줄(${WorkCalendarLogic.shiftText(orig.type, orig.time)})로 되돌렸어요.")
+        renderLeaveModalContent(dialog, root)
+    }
+
+    private fun clearPartialLeave(ds: String, dialog: BottomSheetDialog, root: LinearLayout) {
+        val day = repo.getDay(ds) ?: return
+        val updated = day.copy(leaveHours = null, leaveStart = null, leaveEnd = null, userEdited = true)
+        repo.upsertDay(ds, updated)
+        renderAll()
+        updateWidgets()
+        toast("${WorkCalendarLogic.dateTitle(ds)} 부분 연차를 지웠어요.")
         renderLeaveModalContent(dialog, root)
     }
 

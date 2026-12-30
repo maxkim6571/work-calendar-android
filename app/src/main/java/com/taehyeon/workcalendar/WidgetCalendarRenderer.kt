@@ -70,7 +70,11 @@ object WidgetCalendarRenderer {
 
         val rightReserve = density * 32f
         val todayInfo = days[today.toString()]
-        val summary = WorkCalendarLogic.shiftText(todayInfo?.type, todayInfo?.time)
+        val summary = if (todayInfo != null && WorkCalendarLogic.isWork(todayInfo.type) && WorkCalendarLogic.hasLeave(todayInfo)) {
+            "${WorkCalendarLogic.shiftText(todayInfo.type, todayInfo.time)} · 연${WorkCalendarLogic.formatHoursCompact(WorkCalendarLogic.leaveHoursOf(todayInfo))}"
+        } else {
+            WorkCalendarLogic.daySubText(todayInfo)
+        }
         val summaryStart = minOf(wf * 0.033f, density * 12f)
         val summaryMaxW = wf - pad * 2 - rightReserve - (pad + wf * 0.018f + titleSize * 6)
         textPaint.color = WcColors.DIM
@@ -175,6 +179,34 @@ object WidgetCalendarRenderer {
                 }
             }
 
+            // v1.2.6: 날짜 줄 오른쪽에 부분 연차(연3h) · 연장근무(+2h) 작은 마커
+            if (dayInfo != null) {
+                val markers = ArrayList<Pair<String, Int>>()
+                if (dayInfo.type != "연차" && WorkCalendarLogic.hasLeave(dayInfo)) {
+                    markers.add("연${WorkCalendarLogic.formatHoursCompact(WorkCalendarLogic.leaveHoursOf(dayInfo))}" to WcColors.LEAVE.text)
+                }
+                if (dayInfo.type == "연장근무" || WorkCalendarLogic.hasOvertime(dayInfo)) {
+                    val ot = WorkCalendarLogic.overtimeHoursOf(dayInfo)
+                    if (ot > 0.0) markers.add("+${WorkCalendarLogic.formatHoursCompact(ot)}" to WcColors.kind("연장근무").text)
+                }
+                if (markers.isNotEmpty()) {
+                    var mx = right - cellPad * 0.6f
+                    val minX = left + cellPad + numW + cellPad * 0.4f + if (isToday) colW * 0.42f else 0f
+                    val markerSize = minOf(colW * 0.17f, density * 8f)
+                    for ((mText, mColor) in markers.reversed()) {
+                        textPaint.typeface = bold
+                        textPaint.color = withAlpha(mColor, alpha)
+                        textPaint.textSize = markerSize
+                        val mw = textPaint.measureText(mText)
+                        val x = mx - mw
+                        if (x >= minX) {
+                            drawCenteredY(canvas, mText, x + mw / 2f, dateCy, textPaint, true)
+                            mx = x - cellPad * 0.25f
+                        }
+                    }
+                }
+            }
+
             var cursorY = top + cellPad + dateRowH
             if (!holiday.isNullOrBlank()) {
                 val holH = minOf(rowH * 0.15f, colW * 0.22f)
@@ -236,10 +268,15 @@ object WidgetCalendarRenderer {
                     textPaint.textSize = endSize
                     drawCenteredY(canvas, endStr, block.centerX(), y + endSize / 2f, textPaint, true)
                 } else if (isLeave) {
+                    // v1.2.6: 연차 + leaveHours < 8이면 "하루종일" 대신 "4h"처럼 표시
+                    val lh = WorkCalendarLogic.leaveHoursOf(dayInfo)
+                    val subLabel = if (dayInfo.type == "연차" && lh < WorkCalendarLogic.LEAVE_HOURS_PER_DAY - 0.001) {
+                        WorkCalendarLogic.formatHoursCompact(lh)
+                    } else "하루종일"
                     val labelStart = minOf(colW * 0.20f, availH * 0.40f)
                     val subStart = minOf(colW * 0.16f, availH * 0.26f)
                     var labelSize = fitText(typeLabel, textPaint, innerW, labelStart, density * 4.5f)
-                    var subSize = fitText("하루종일", textPaint, innerW, subStart, density * 4f)
+                    var subSize = fitText(subLabel, textPaint, innerW, subStart, density * 4f)
                     var spacing = maxOf(density * 0.8f, availH * 0.08f)
                     var total = labelSize + subSize + spacing
                     if (total > availH) {
@@ -254,7 +291,35 @@ object WidgetCalendarRenderer {
                     drawCenteredY(canvas, typeLabel, block.centerX(), y + labelSize / 2f, textPaint, true)
                     y += labelSize + spacing
                     textPaint.textSize = subSize
-                    drawCenteredY(canvas, "하루종일", block.centerX(), y + subSize / 2f, textPaint, true)
+                    drawCenteredY(canvas, subLabel, block.centerX(), y + subSize / 2f, textPaint, true)
+                } else if (dayInfo.type == "연장근무") {
+                    val ot = WorkCalendarLogic.overtimeHoursOf(dayInfo)
+                    if (ot > 0.0) {
+                        val subLabel = WorkCalendarLogic.formatHoursCompact(ot)
+                        val labelStart = minOf(colW * 0.20f, availH * 0.40f)
+                        val subStart = minOf(colW * 0.16f, availH * 0.26f)
+                        var labelSize = fitText(typeLabel, textPaint, innerW, labelStart, density * 4.5f)
+                        var subSize = fitText(subLabel, textPaint, innerW, subStart, density * 4f)
+                        var spacing = maxOf(density * 0.8f, availH * 0.08f)
+                        var total = labelSize + subSize + spacing
+                        if (total > availH) {
+                            val k = availH / total
+                            labelSize = maxOf(density * 4.5f, labelSize * k)
+                            subSize = maxOf(density * 4f, subSize * k)
+                            spacing = maxOf(density * 0.4f, spacing * k)
+                            total = labelSize + subSize + spacing
+                        }
+                        var y = block.centerY() - total / 2f
+                        textPaint.textSize = labelSize
+                        drawCenteredY(canvas, typeLabel, block.centerX(), y + labelSize / 2f, textPaint, true)
+                        y += labelSize + spacing
+                        textPaint.textSize = subSize
+                        drawCenteredY(canvas, subLabel, block.centerX(), y + subSize / 2f, textPaint, true)
+                    } else {
+                        val labelSize = minOf(colW * 0.21f, availH * 0.48f)
+                        textPaint.textSize = fitText(typeLabel, textPaint, innerW, labelSize, density * 4.5f)
+                        drawCenteredY(canvas, typeLabel, block.centerX(), block.centerY(), textPaint, true)
+                    }
                 } else {
                     val labelSize = minOf(colW * 0.21f, availH * 0.48f)
                     textPaint.textSize = fitText(typeLabel, textPaint, innerW, labelSize, density * 4.5f)

@@ -29,7 +29,14 @@ data class DayInfo(
     val coworkers: List<Coworker> = emptyList(),
     val original: DayRef? = null,
     /** 앱에서 사용자가 직접 바꾼 날(특근·연차·병가·시간 수정 등). 캘린더 동기화가 기본으로 보존합니다. */
-    val userEdited: Boolean = false
+    val userEdited: Boolean = false,
+    /** v1.2.6: 연차 사용 시간(시간 단위, 1일 = 8시간). null이면 연차는 8시간(1일)로 취급합니다. */
+    val leaveHours: Double? = null,
+    /** v1.2.6: 연차 사용 시간대(예: "17:30" ~ "20:30"). 선택 사항이며, 있으면 근무일의 부분 연차로도 씁니다. */
+    val leaveStart: String? = null,
+    val leaveEnd: String? = null,
+    /** v1.2.6: 연장근무 시간(시간 단위, 예: 2.0 = 2시간). 근무일 추가 근무나 단독 연장근무에 씁니다. */
+    val overtimeHours: Double? = null
 )
 
 /** 업무별 같이 하는 동료 (Muse의 kd 로직과 동일) */
@@ -76,6 +83,8 @@ object WcColors {
     val FLOOR1 = KindColors(0xFFFEF3C7.toInt(), 0xFFB45309.toInt(), 0xFFD97706.toInt())
     val BACKROOM = KindColors(0xFFCCFBF1.toInt(), 0xFF0F766E.toInt(), 0xFF0F766E.toInt())
     val WORK = KindColors(0xFFEDE9FE.toInt(), 0xFF6D28D9.toInt(), 0xFF7C3AED.toInt())
+    // v1.2.6 하단 배지 「근무」 자리를 대신하는 「연장근무」 (라벤더·인디고 계열)
+    val OVERTIME = KindColors(0xFFE0E7FF.toInt(), 0xFF4338CA.toInt(), 0xFF4F46E5.toInt())
     val SPECIAL = KindColors(0xFFFAE8FF.toInt(), 0xFFA21CAF.toInt(), 0xFFC026D3.toInt())
     val OFF = KindColors(0xFFE8EDF3.toInt(), 0xFF64748B.toInt(), 0xFF64748B.toInt())
     val LEAVE = KindColors(0xFFDCFCE7.toInt(), 0xFF15803D.toInt(), 0xFF16A34A.toInt())
@@ -85,6 +94,8 @@ object WcColors {
         "TPR근무" to TPR,
         "1층근무" to FLOOR1,
         "백룸근무" to BACKROOM,
+        "연장근무" to OVERTIME,
+        // 캘린더 동기화에서 들어오는 일반 "근무"도 색은 그대로 유지합니다.
         "근무" to WORK,
         "특근" to SPECIAL,
         "OFF" to OFF,
@@ -93,10 +104,24 @@ object WcColors {
     )
 
     // ── v1.2.3 구분별 색상 프리셋 (24종 파스텔 배경 + 진한 글자색) ──
-    data class KindPreset(val id: String, val label: String, val colors: KindColors)
+    // ── v1.2.6 비비드·진한 색 16종 추가 (총 40종) ──
+    data class KindPreset(
+        val id: String,
+        val label: String,
+        val colors: KindColors,
+        /** true면 파스텔이 아닌 비비드/딥 컬러 (팔레트에서 별도 소제목으로 보여 줍니다). */
+        val vivid: Boolean = false
+    )
 
-    private fun preset(id: String, label: String, bg: Long, text: Long, solid: Long): KindPreset =
-        KindPreset(id, label, KindColors(bg.toInt(), text.toInt(), solid.toInt()))
+    private fun preset(
+        id: String,
+        label: String,
+        bg: Long,
+        text: Long,
+        solid: Long,
+        vivid: Boolean = false
+    ): KindPreset =
+        KindPreset(id, label, KindColors(bg.toInt(), text.toInt(), solid.toInt()), vivid)
 
     val COLOR_PRESETS: List<KindPreset> = listOf(
         // 파랑·하늘 계열
@@ -127,7 +152,25 @@ object WcColors {
         preset("violet", "바이올렛", 0xFFE9DDFF, 0xFF5B21B6, 0xFF8B5CF6),
         preset("coolgray", "쿨그레이", 0xFFE8EDF3, 0xFF64748B, 0xFF64748B),
         preset("beige", "베이지", 0xFFF5EBDC, 0xFF8A6A3E, 0xFFB08968),
-        preset("mocha", "모카", 0xFFEADBCE, 0xFF6B4226, 0xFF8B5E3C)
+        preset("mocha", "모카", 0xFFEADBCE, 0xFF6B4226, 0xFF8B5E3C),
+
+        // ── v1.2.6 비비드 · 진한 색 16종 (흰 글자 또는 어두운 글자로 대비 확보) ──
+        preset("v-navy", "네이비", 0xFF1E3A8A, 0xFFFFFFFF, 0xFF172E6E, true),
+        preset("v-ikea-blue", "이케아 딥 블루", 0xFF0058AB, 0xFFFFFFFF, 0xFF004A91, true),
+        preset("v-royal-blue", "로얄 블루", 0xFF2563EB, 0xFFFFFFFF, 0xFF1D4ED8, true),
+        preset("v-sky", "비비드 스카이", 0xFF0284C7, 0xFFFFFFFF, 0xFF0369A1, true),
+        preset("v-teal", "딥 티얼", 0xFF0F766E, 0xFFFFFFFF, 0xFF115E59, true),
+        preset("v-emerald", "딥 에메랄드", 0xFF047857, 0xFFFFFFFF, 0xFF065F46, true),
+        preset("v-forest", "포레스트 그린", 0xFF15803D, 0xFFFFFFFF, 0xFF166534, true),
+        preset("v-ikea-yellow", "이케아 옐로", 0xFFFBD914, 0xFF111827, 0xFFA16207, true),
+        preset("v-orange", "선명한 오렌지", 0xFFC2410C, 0xFFFFFFFF, 0xFF9A3412, true),
+        preset("v-crimson", "크림슨 레드", 0xFFDC2626, 0xFFFFFFFF, 0xFFB91C1C, true),
+        preset("v-magenta", "핫마젠타", 0xFFDB2777, 0xFFFFFFFF, 0xFFBE185D, true),
+        preset("v-purple", "딥 퍼플", 0xFF7C3AED, 0xFFFFFFFF, 0xFF6D28D9, true),
+        preset("v-wine", "와인", 0xFF881337, 0xFFFFFFFF, 0xFF6B102B, true),
+        preset("v-espresso", "에스프레소", 0xFF78350F, 0xFFFFFFFF, 0xFF5C280B, true),
+        preset("v-slate", "슬레이트 다크", 0xFF334155, 0xFFFFFFFF, 0xFF1E293B, true),
+        preset("v-charcoal", "차콜 블랙", 0xFF111827, 0xFFFFFFFF, 0xFF0B1220, true)
     )
 
     fun preset(id: String?): KindPreset? =
@@ -138,6 +181,7 @@ object WcColors {
         "TPR근무" to "ikea-blue",
         "1층근무" to "apricot",
         "백룸근무" to "teal",
+        "연장근무" to "indigo",
         "근무" to "lavender",
         "특근" to "hotpink",
         "OFF" to "coolgray",

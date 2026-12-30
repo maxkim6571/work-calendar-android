@@ -7,7 +7,11 @@ import java.util.Locale
 /** 앱의 계산 로직 모음 (Muse 공유 앱의 동작을 그대로 옮겼습니다). */
 object WorkCalendarLogic {
 
-    val KINDS = listOf("TPR근무", "1층근무", "백룸근무", "근무", "특근", "OFF", "연차", "병가")
+    // v1.2.6: 하단 8개 배지의 「근무」 자리를 「연장근무」로 교체합니다.
+    // (캘린더 동기화에서 들어오는 내부 타입 "근무"는 WORK_KINDS·STYLE_KINDS에 그대로 남아 있습니다.)
+    val KINDS = listOf("TPR근무", "1층근무", "백룸근무", "연장근무", "특근", "OFF", "연차", "병가")
+    /** 색상·표시 이름을 저장하는 내부 타입 키(레거시 "근무" 포함). */
+    val STYLE_KINDS = KINDS + "근무"
     val WORK_KINDS = setOf("TPR근무", "1층근무", "백룸근무", "근무", "특근")
     val GROUPS = listOf("백룸", "1층", "TPR", "얼리팀")
     val GROUP_LABEL = mapOf(
@@ -22,7 +26,151 @@ object WorkCalendarLogic {
     private val RANGE_SPLIT = Regex("[~-]")
     private val DATE_PATTERN = Regex("\\d{4}-\\d{2}-\\d{2}")
 
+    // ── v1.2.6 시간단위 연차 (1일 = 8시간) · 연장근무 ──
+    const val LEAVE_HOURS_PER_DAY = 8.0
+    val LEAVE_HOUR_OPTIONS = listOf(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+    val OVERTIME_HOUR_OPTIONS = listOf(0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0)
+    const val MAX_OVERTIME_HOURS = 12.0
+
     fun isWork(type: String?): Boolean = type != null && WORK_KINDS.contains(type)
+
+    fun isOvertime(type: String?): Boolean = type == "연장근무"
+
+    /** 이 날의 연차 사용 시간. 연차인데 leaveHours가 없으면 8시간(1일)로 취급합니다. */
+    fun leaveHoursOf(day: DayInfo?): Double {
+        if (day == null) return 0.0
+        if (day.type == "병가") return 0.0
+        val h = day.leaveHours
+        if (day.type == "연차") {
+            if (h != null) return h.coerceIn(0.0, LEAVE_HOURS_PER_DAY)
+            val r = leaveRange(day)
+            if (r != null) {
+                val fromRange = hoursBetween(r.start, r.end)
+                if (fromRange != null) return fromRange.coerceIn(0.0, LEAVE_HOURS_PER_DAY)
+            }
+            return LEAVE_HOURS_PER_DAY
+        }
+        if (h == null || h <= 0.0) return 0.0
+        return h.coerceIn(0.0, LEAVE_HOURS_PER_DAY)
+    }
+
+    /** 이 날의 연차 사용 일수(1일 = 8시간). */
+    fun leaveDaysOf(day: DayInfo?): Double = leaveHoursOf(day) / LEAVE_HOURS_PER_DAY
+
+    /** 여러 날의 연차 사용 일수 합계(소수, 1일 = 8시간). */
+    fun usedLeaveDays(days: Collection<DayInfo?>): Double = days.sumOf { leaveDaysOf(it) }
+
+    /** 잔여 연차 일수 = 발생(또는 부여) 일수 − 사용 일수. */
+    fun remainingLeaveDays(earned: Double, days: Collection<DayInfo?>): Double =
+        earned - usedLeaveDays(days)
+
+    /** 두 시각 사이의 시간(시간 단위). end <= start이거나 형식이 틀리면 null. */
+    fun hoursBetween(start: String?, end: String?): Double? {
+        val s = toMin(start) ?: return null
+        val e = toMin(end) ?: return null
+        val diff = e - s
+        if (diff <= 0) return null
+        return diff / 60.0
+    }
+
+    /** 예: 3.0 → "3시간", 3.5 → "3시간 30분" */
+    fun formatHoursKorean(hours: Double): String {
+        val totalMin = Math.round(hours * 60.0).toInt()
+        val h = totalMin / 60
+        val m = totalMin % 60
+        return when {
+            h == 0 && m == 0 -> "0시간"
+            m == 0 -> "${h}시간"
+            h == 0 -> "${m}분"
+            else -> "${h}시간 ${m}분"
+        }
+    }
+
+    /** 달력 셀·위젯용 짧은 표기: 3.0 → "3h", 2.5 → "2.5h" */
+    fun formatHoursCompact(hours: Double): String {
+        if (hours <= 0.0) return "0h"
+        val rounded = Math.round(hours * 10.0) / 10.0
+        return if (rounded == Math.floor(rounded)) "${rounded.toInt()}h" else "${rounded}h"
+    }
+
+    /**
+     * 잔여 연차 표시: 정수 일수는 "20일"/"0일", 소수는 "19일 4시간"/"19일 6시간" 처럼 정확히 표시합니다.
+     */
+    fun formatLeaveBalance(days: Double): String {
+        val totalMin = Math.round(days * LEAVE_HOURS_PER_DAY * 60.0).toLong()
+        if (totalMin == 0L) return "0일"
+        val sign = if (totalMin < 0) "-" else ""
+        val absMin = kotlin.math.abs(totalMin).toInt()
+        val d = absMin / 480
+        val rem = absMin % 480
+        val h = rem / 60
+        val m = rem % 60
+        val timePart = when {
+            h == 0 && m == 0 -> ""
+            m == 0 -> "${h}시간"
+            h == 0 -> "${m}분"
+            else -> "${h}시간 ${m}분"
+        }
+        return when {
+            d > 0 && timePart.isNotEmpty() -> "${sign}${d}일 ${timePart}"
+            d > 0 -> "${sign}${d}일"
+            else -> "${sign}${timePart}"
+        }
+    }
+
+    /** 연차 사용 시간 칩·목록 표기: 8 → "8시간(1일)", 4 → "4시간(반차)", 3 → "3시간" */
+    fun leaveHoursLabel(hours: Double): String {
+        return when {
+            kotlin.math.abs(hours - 8.0) < 0.001 -> "8시간(1일)"
+            kotlin.math.abs(hours - 4.0) < 0.001 -> "4시간(반차)"
+            else -> formatHoursKorean(hours)
+        }
+    }
+
+    /** 연차 시간대(시작~종료)가 모두 유효할 때 TimeRange로 돌려줍니다. */
+    fun leaveRange(day: DayInfo?): TimeRange? {
+        val s = day?.leaveStart ?: return null
+        val e = day?.leaveEnd ?: return null
+        if (toMin(s) == null || toMin(e) == null) return null
+        return TimeRange(s, e)
+    }
+
+    /** 연차 사용 내역 표기: "17:30~20:30 (3시간)" / "4시간(반차)" / "8시간(1일)" */
+    fun leaveUsageText(day: DayInfo?): String {
+        val hours = leaveHoursOf(day)
+        if (hours <= 0.0) return ""
+        val r = leaveRange(day)
+        return if (r != null) "${r.start}~${r.end} (${formatHoursKorean(hours)})"
+        else leaveHoursLabel(hours)
+    }
+
+    /** 연차/부분 연차가 있는 날인지 */
+    fun hasLeave(day: DayInfo?): Boolean = leaveHoursOf(day) > 0.0
+
+    /** 연차인데 하루(8시간)를 다 쓰지 않은 부분 연차인지 */
+    fun isPartialLeave(day: DayInfo?): Boolean {
+        if (day == null) return false
+        if (day.type == "연차") return leaveHoursOf(day) < LEAVE_HOURS_PER_DAY - 0.001
+        return leaveHoursOf(day) > 0.0
+    }
+
+    /** 이 날의 연장근무 시간(시간 단위). */
+    fun overtimeHoursOf(day: DayInfo?): Double {
+        if (day == null) return 0.0
+        val explicit = day.overtimeHours
+        if (explicit != null && explicit > 0.0) return explicit
+        if (day.type == "연장근무") {
+            val r = rangeStartEnd(day.time) ?: return 0.0
+            return hoursBetween(r.start, r.end) ?: 0.0
+        }
+        return 0.0
+    }
+
+    /** 여러 날의 연장근무 시간 합계(시간 단위). */
+    fun totalOvertimeHours(days: Collection<DayInfo?>): Double = days.sumOf { overtimeHoursOf(it) }
+
+    /** 이 날이 연장근무 집계에 들어가는지 (단독 연장근무 또는 근무일에 추가 시간 기록) */
+    fun hasOvertime(day: DayInfo?): Boolean = overtimeHoursOf(day) > 0.001
 
     fun isAllDay(type: String?): Boolean = type == "OFF" || type == "연차" || type == "병가"
 
@@ -108,14 +256,35 @@ object WorkCalendarLogic {
         return durationBetween(r.start, r.end)
     }
 
-    /** 예: "TPR근무(11:30~20:30)", "OFF", "연차(하루종일)", "미정"
-     *  v1.2.3: 사용자가 바꾼 표시 이름(WorkStyle.displayLabel)을 사용합니다. */
-    fun shiftText(type: String?, time: String?): String {
+    /** 예: "TPR근무(11:30~20:30)", "OFF", "연차(하루종일)", "연차 17:30~20:30 (3시간)", "연차 4시간(반차)", "미정"
+     *  v1.2.3: 사용자가 바꾼 표시 이름(WorkStyle.displayLabel)을 사용합니다.
+     *  v1.2.6: 시간단위 연차(leaveHours) · 연차 시간대(leaveStart~leaveEnd)를 반영합니다. */
+    fun shiftText(
+        type: String?,
+        time: String?,
+        leaveHours: Double? = null,
+        leaveStart: String? = null,
+        leaveEnd: String? = null
+    ): String {
         if (type.isNullOrBlank()) return "미정"
         val label = WorkStyle.displayLabel(type)
         return when (type) {
             "OFF" -> label
-            "연차", "병가" -> "$label(하루종일)"
+            "연차" -> {
+                val validRange = if (!leaveStart.isNullOrBlank() && !leaveEnd.isNullOrBlank() &&
+                    toMin(leaveStart) != null && toMin(leaveEnd) != null
+                ) TimeRange(leaveStart, leaveEnd) else null
+                when {
+                    validRange != null -> {
+                        val h = leaveHours ?: hoursBetween(validRange.start, validRange.end) ?: LEAVE_HOURS_PER_DAY
+                        "$label ${validRange.start}~${validRange.end} (${formatHoursKorean(h)})"
+                    }
+                    leaveHours != null && leaveHours < LEAVE_HOURS_PER_DAY - 0.001 ->
+                        "$label ${leaveHoursLabel(leaveHours)}"
+                    else -> "$label(하루종일)"
+                }
+            }
+            "병가" -> "$label(하루종일)"
             else -> "$label(${time ?: ""})"
         }
     }
@@ -129,7 +298,28 @@ object WorkCalendarLogic {
 
     fun daySubText(day: DayInfo?): String {
         if (day == null || day.type.isBlank()) return "미정"
-        return shiftText(day.type, day.time)
+        val sb = StringBuilder()
+        if (day.type == "연장근무") {
+            val label = WorkStyle.displayLabel("연장근무")
+            val ot = overtimeHoursOf(day)
+            return if (ot > 0.0) "$label ${formatHoursKorean(ot)}" else label
+        }
+        sb.append(shiftText(day.type, day.time, day.leaveHours, day.leaveStart, day.leaveEnd))
+        if (day.type != "연차") {
+            val hours = leaveHoursOf(day)
+            if (hours > 0.0) {
+                val label = WorkStyle.displayLabel("연차")
+                val r = leaveRange(day)
+                val part = if (r != null) "$label ${r.start}~${r.end} (${formatHoursKorean(hours)})"
+                else "$label ${leaveHoursLabel(hours)}"
+                sb.append(" · ").append(part)
+            }
+            val ot = overtimeHoursOf(day)
+            if (ot > 0.0) {
+                sb.append(" · ").append(WorkStyle.displayLabel("연장근무")).append(" ").append(formatHoursKorean(ot))
+            }
+        }
+        return sb.toString()
     }
 
     /**

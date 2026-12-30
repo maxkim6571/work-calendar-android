@@ -17,7 +17,7 @@ object WorkStyle {
     fun load(prefs: UserPrefs) {
         val labels = HashMap<String, String>()
         val colors = HashMap<String, WcColors.KindColors>()
-        for (kind in WorkCalendarLogic.KINDS) {
+        for (kind in WorkCalendarLogic.STYLE_KINDS) {
             val label = prefs.customKindLabel(kind)?.trim()
             if (!label.isNullOrEmpty() && label != kind) labels[kind] = label
             val preset = WcColors.preset(prefs.customKindPreset(kind))

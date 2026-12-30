@@ -92,10 +92,10 @@ class AppUpdaterTest {
     fun changelog_listsCurrentThroughFirstVersion() {
         val versions = AppChangelog.ENTRIES.map { it.version }
         assertEquals(AppChangelog.currentVersion, versions.first())
-        assertEquals("1.2.5", versions.first())
+        assertEquals("1.2.6", versions.first())
         assertEquals("1.0.0", versions.last())
         assertEquals(
-            listOf("1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
+            listOf("1.2.6", "1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
             versions
         )
         for (entry in AppChangelog.ENTRIES) {

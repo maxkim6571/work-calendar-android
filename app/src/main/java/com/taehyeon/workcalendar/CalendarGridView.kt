@@ -239,6 +239,33 @@ class CalendarGridView @JvmOverloads constructor(
             drawCenteredIn(canvas, pillText, pillRect.centerX(), pillRect.centerY(), textPaint)
         }
 
+        // v1.2.6: 날짜 줄 오른쪽에 부분 연차(연3h) · 연장근무(+2h) 작은 마커
+        if (dayInfo != null) {
+            val markers = ArrayList<Pair<String, Int>>()
+            if (dayInfo.type != "연차" && WorkCalendarLogic.hasLeave(dayInfo)) {
+                markers.add("연${WorkCalendarLogic.formatHoursCompact(WorkCalendarLogic.leaveHoursOf(dayInfo))}" to WcColors.LEAVE.text)
+            }
+            if (dayInfo.type == "연장근무" || WorkCalendarLogic.hasOvertime(dayInfo)) {
+                val ot = WorkCalendarLogic.overtimeHoursOf(dayInfo)
+                if (ot > 0.0) markers.add("+${WorkCalendarLogic.formatHoursCompact(ot)}" to WcColors.kind("연장근무").text)
+            }
+            if (markers.isNotEmpty()) {
+                var mx = right - dp(1f)
+                val minX = left + numW + dp(2f) + if (isToday) dp(18f) else 0f
+                for ((mText, mColor) in markers.reversed()) {
+                    textPaint.typeface = boldTypeface
+                    textPaint.color = withAlpha(mColor, alpha)
+                    textPaint.textSize = dp(8f)
+                    val mw = textPaint.measureText(mText)
+                    val x = mx - mw
+                    if (x >= minX) {
+                        drawCenteredIn(canvas, mText, x + mw / 2f, dateCy, textPaint)
+                        mx = x - dp(2f)
+                    }
+                }
+            }
+        }
+
         // 공휴일 이름(빨강)
         val holTop = dateTop + dateRowH
         val holRowH = dp(15f)
@@ -280,11 +307,30 @@ class CalendarGridView @JvmOverloads constructor(
                 drawCenteredIn(canvas, parts[0], block.centerX(), block.top + availH * 0.61f, textPaint)
                 drawCenteredIn(canvas, endText, block.centerX(), block.top + availH * 0.84f, textPaint)
             } else if (isLeave) {
+                // v1.2.6: 연차 + leaveHours < 8이면 "하루종일" 대신 "4h"처럼 작고 또렷하게 표시
+                val lh = WorkCalendarLogic.leaveHoursOf(dayInfo)
+                val subLabel = if (dayInfo.type == "연차" && lh < WorkCalendarLogic.LEAVE_HOURS_PER_DAY - 0.001) {
+                    WorkCalendarLogic.formatHoursCompact(lh)
+                } else "하루종일"
                 val labelSize = min(dp(11.5f), availH * 0.38f)
                 textPaint.textSize = fitSize(typeLabel, labelSize, dp(6.5f), innerW)
                 drawCenteredIn(canvas, typeLabel, block.centerX(), block.top + availH * 0.34f, textPaint)
-                textPaint.textSize = fitSize("하루종일", min(dp(9.5f), availH * 0.25f), dp(6f), innerW)
-                drawCenteredIn(canvas, "하루종일", block.centerX(), block.top + availH * 0.70f, textPaint)
+                textPaint.textSize = fitSize(subLabel, min(dp(9.5f), availH * 0.25f), dp(6f), innerW)
+                drawCenteredIn(canvas, subLabel, block.centerX(), block.top + availH * 0.70f, textPaint)
+            } else if (dayInfo.type == "연장근무") {
+                val ot = WorkCalendarLogic.overtimeHoursOf(dayInfo)
+                if (ot > 0.0) {
+                    val subLabel = WorkCalendarLogic.formatHoursCompact(ot)
+                    val labelSize = min(dp(11.5f), availH * 0.38f)
+                    textPaint.textSize = fitSize(typeLabel, labelSize, dp(6.5f), innerW)
+                    drawCenteredIn(canvas, typeLabel, block.centerX(), block.top + availH * 0.34f, textPaint)
+                    textPaint.textSize = fitSize(subLabel, min(dp(9.5f), availH * 0.25f), dp(6f), innerW)
+                    drawCenteredIn(canvas, subLabel, block.centerX(), block.top + availH * 0.70f, textPaint)
+                } else {
+                    val labelSize = min(dp(11.5f), availH * 0.46f)
+                    textPaint.textSize = fitSize(typeLabel, labelSize, dp(6.5f), innerW)
+                    drawCenteredIn(canvas, typeLabel, block.centerX(), block.centerY(), textPaint)
+                }
             } else {
                 val labelSize = min(dp(11.5f), availH * 0.46f)
                 textPaint.textSize = fitSize(typeLabel, labelSize, dp(6.5f), innerW)

@@ -161,8 +161,24 @@ class WorkDataRepository private constructor(context: Context) {
             tasks = tasks,
             coworkers = coworkers,
             original = original,
-            userEdited = obj.optBoolean("userEdited", false)
+            userEdited = obj.optBoolean("userEdited", false),
+            leaveHours = optDoubleOrNull(obj, "leaveHours"),
+            leaveStart = optStringOrNull(obj, "leaveStart"),
+            leaveEnd = optStringOrNull(obj, "leaveEnd"),
+            overtimeHours = optDoubleOrNull(obj, "overtimeHours")
         )
+    }
+
+    private fun optDoubleOrNull(obj: JSONObject, key: String): Double? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val v = obj.optDouble(key, Double.NaN)
+        return if (v.isNaN() || v.isInfinite()) null else v
+    }
+
+    private fun optStringOrNull(obj: JSONObject, key: String): String? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val v = obj.optString(key, "").trim()
+        return v.ifBlank { null }
     }
 
     private fun parseTasks(arr: JSONArray?): List<TaskItem> {
@@ -210,6 +226,11 @@ class WorkDataRepository private constructor(context: Context) {
             o.put("original", oo)
         }
         if (d.userEdited) o.put("userEdited", true)
+        // v1.2.6: 옵셔널 필드는 값이 있을 때만 저장 → 기존 schedule_user.json과 완전 호환
+        d.leaveHours?.let { if (it > 0.0) o.put("leaveHours", it) }
+        d.leaveStart?.let { if (it.isNotBlank()) o.put("leaveStart", it) }
+        d.leaveEnd?.let { if (it.isNotBlank()) o.put("leaveEnd", it) }
+        d.overtimeHours?.let { if (it > 0.0) o.put("overtimeHours", it) }
         return o
     }
 
