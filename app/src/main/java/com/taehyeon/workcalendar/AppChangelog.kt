@@ -9,7 +9,7 @@ data class ChangelogEntry(
 )
 
 /**
- * 앱에 내장된 버전 · 업데이트 내역 (v1.2.9).
+ * 앱에 내장된 버전 · 업데이트 내역 (v1.3.0).
  *  - 설정 · 연동 시트의 '📋 버전 · 업데이트 내역' 섹션에서 사용합니다.
  *  - 개인정보(실명 · 연락처 · 이메일)는 넣지 않습니다. 개발자 표기는 닉네임만 사용합니다.
  */
@@ -25,6 +25,15 @@ object AppChangelog {
     val buildDate: String get() = BuildConfig.BUILD_DATE
 
     val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.3.0",
+            date = "2026-12-31",
+            title = "출근 알람 하단 설명 박스 제거(설정 화면 간소화)",
+            items = listOf(
+                "🧹 ⚙ 설정 → ⏰ 출근 알람 제목 아래의 긴 회색 설명 박스 제거(설정 화면 간소화)",
+                "🚀 GitHub 자동 Release 배포 (v1.3.0)"
+            )
+        ),
         ChangelogEntry(
             version = "1.2.9",
             date = "2026-12-31",

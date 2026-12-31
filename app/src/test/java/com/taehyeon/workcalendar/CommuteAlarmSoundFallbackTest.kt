@@ -319,8 +319,7 @@ class CommuteAlarmSoundFallbackTest {
 
     @Test
     fun changelog_v129MentionsMultiStageFallbackAndBundledSound() {
-        val entry = AppChangelog.ENTRIES.first()
-        assertEquals("1.2.9", entry.version)
+        val entry = AppChangelog.ENTRIES.first { it.version == "1.2.9" }
         assertEquals("2026-12-31", entry.date)
         val text = entry.items.joinToString("\n")
         assertTrue(text.contains("다단계 폴백"))

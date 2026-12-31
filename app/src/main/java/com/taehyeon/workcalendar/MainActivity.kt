@@ -3533,18 +3533,8 @@ class MainActivity : AppCompatActivity() {
         val settings = prefs().commuteAlarmSettings()
         val nowMillis = System.currentTimeMillis()
         root.addView(makeSectionTitle("⏰ 출근 알람"))
-        root.addView(
-            makePanelText(
-                "근무표에 맞춰 출근 전 알람을 앱이 직접 울려요. 시계 앱 알람 목록에는 쌓이지 않고, 앱 안에 다음 알람 1건만 예약해 두었다가 울리면 그다음 알람을 자동 재예약해요.\n" +
-                    "기본값은 시작용일 뿐이에요 — 시간을 직접 추가 · 수정하고, 알람마다 개별 ON/OFF · 삭제할 수 있어요.\n" +
-                    "• 11:30 출근 → 기본 09:00 · 09:30 · 10:00 · 10:20\n" +
-                    "• 12:30 출근 → 기본 09:00 · 09:30 · 10:00 · 11:00 · 11:20\n" +
-                    "• OFF · 전일 연차 · 전일 병가는 자동으로 건너뛰어요.",
-                dp(8)
-            )
-        )
 
-        // ① 전체 ON/OFF (마스터 스위치)
+        // ① 전체 ON/OFF (마스터 스위치) — v1.3.0: 제목 아래 긴 회색 설명 박스 제거
         val masterRow = LinearLayout(this)
         masterRow.orientation = LinearLayout.HORIZONTAL
         masterRow.gravity = Gravity.CENTER_VERTICAL
