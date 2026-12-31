@@ -31,6 +31,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
@@ -49,7 +50,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
@@ -74,6 +74,10 @@ class MainActivity : AppCompatActivity() {
     private var viewMonth: Int = 12
     private var dataUpdatedAt: LocalTime = LocalTime.now()
     private var currentSheet: BottomSheetDialog? = null
+    // v1.3.7: 일별 상세 시트 좌우 스와이프 상태 (현재 날짜 · 활성 탭 · 미저장 입력 감지)
+    private var dayDetail: DayDetailState? = null
+    private var dayEditDraft: DayEditDraft? = null
+    private var dayMemoDirty: Boolean = false
     private val excelImporter: ExcelTaskImporter = XlsxTaskImporter()
     private var shareHandledKey: String? = null
     // v1.2.4: 버전 · 업데이트 내역 펼침 상태 / 인앱 자동 업데이트 상태
@@ -951,7 +955,9 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         // v1.2.3: 일반 ScrollView 대신 NestedScrollView를 씁니다.
         // 안쪽 스크롤과 BottomSheetBehavior의 중첩 스크롤이 자연스럽게 이어지도록 하기 위해서입니다.
-        val scroll = NestedScrollView(this)
+        // v1.3.7: 일별 상세 시트에서 좌우 스와이프(전날·다음날)를 감지하는 NestedScrollView.
+        // onSwipe 는 일별 상세(showDayDetail)에서만 연결되고, 다른 시트는 일반 NestedScrollView처럼 동작합니다.
+        val scroll = SwipeNestedScrollView(this)
         scroll.isFillViewport = false
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -974,7 +980,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (rememberAsCurrent) {
             currentSheet = dialog
-            dialog.setOnDismissListener { if (currentSheet === dialog) currentSheet = null }
+            dialog.setOnDismissListener {
+                if (currentSheet === dialog) currentSheet = null
+                if (dayDetail?.dialog === dialog) dayDetail = null
+            }
         }
         return Pair(dialog, root)
     }
@@ -983,15 +992,113 @@ class MainActivity : AppCompatActivity() {
 
     // ── 날짜 상세 ──
 
+    /** v1.3.7: 일별 상세 시트 세션 상태 — 스와이프로 날짜를 넘길 때 현재 날짜·탭을 기억합니다. */
+    private class DayDetailState(
+        val dialog: BottomSheetDialog,
+        val root: LinearLayout,
+        val scroller: SwipeNestedScrollView?,
+        var ds: String,
+        var tab: String,
+        var pendingKind: String?
+    )
+
+    /** v1.3.7: '구분·시간 수정' 탭의 저장 전 편집 초안 — 저장하지 않은 채 스와이프하면 이동을 막기 위해 비교합니다. */
+    private data class DayEditDraft(
+        val ds: String,
+        val kind: String,
+        val start: String,
+        val end: String,
+        val leaveHours: Double?,
+        val leaveStart: String?,
+        val leaveEnd: String?,
+        val overtimeHours: Double?
+    )
+
     private fun showDayDetail(ds: String, initialTab: String? = null, preselectedKind: String? = null) {
         val (dialog, root) = createSheet()
+        val scroller = root.parent as? SwipeNestedScrollView
         val d = repo.getDay(ds)
         val tCount = d?.tasks?.size ?: 0
         val cCount = d?.coworkers?.size ?: 0
         val defaultTab = if (tCount == 0 && cCount > 0) "coworkers" else "tasks"
-        val tab = initialTab ?: if (preselectedKind != null) "edit" else defaultTab
+        val tab = DaySwipeLogic.keepTab(initialTab ?: if (preselectedKind != null) "edit" else defaultTab)
+        val state = DayDetailState(dialog, root, scroller, ds, tab, preselectedKind)
+        dayDetail = state
+        // v1.3.7: 좌우 스와이프 — 왼쪽으로 밀면 다음날, 오른쪽으로 밀면 전날.
+        scroller?.onSwipe = { dir -> onDayDetailSwipe(dir) }
         renderDayDetailContent(dialog, root, ds, tab, preselectedKind)
         dialog.show()
+    }
+
+    /** v1.3.7: 일별 상세 시트 좌우 스와이프 처리 — 활성 탭 유지 · 스크롤 맨 위 · 달력 월 동기화 · 슬라이드/페이드. */
+    private fun onDayDetailSwipe(dir: Int) {
+        val st = dayDetail ?: return
+        if (isDayDetailDirty(st)) {
+            toast("저장하지 않은 내용이 있어요. 저장하거나 지운 뒤 옆으로 넘겨 주세요.")
+            return
+        }
+        val target = DaySwipeLogic.shiftDate(st.ds, dir) ?: return
+        st.ds = target
+        st.pendingKind = null
+        st.tab = DaySwipeLogic.keepTab(st.tab)
+        syncCalendarMonthTo(target)
+        renderDayDetailContent(st.dialog, st.root, st.ds, st.tab, st.pendingKind)
+        val scroller = st.scroller
+        scroller?.scrollTo(0, 0)
+        scroller?.post { scroller.scrollTo(0, 0) }
+        animateDayDetailSlide(st.root, dir)
+    }
+
+    /** v1.3.7: 메모 입력란(저장 전) 또는 '구분·시간 수정' 탭(저장 전)에 저장하지 않은 내용이 있는지 확인합니다. */
+    private fun isDayDetailDirty(st: DayDetailState): Boolean {
+        if (st.tab == "memo" && dayMemoDirty) return true
+        val draft = dayEditDraft
+        if (st.tab == "edit" && draft != null && draft.ds == st.ds) {
+            val saved = repo.getDay(st.ds)
+            val savedKind = saved?.type?.takeIf { it.isNotBlank() } ?: "TPR근무"
+            if (draft.kind != savedKind) return true
+            if (WorkCalendarLogic.isWork(draft.kind)) {
+                val savedRange = if (saved != null && WorkCalendarLogic.isWork(saved.type)) WorkCalendarLogic.rangeStartEnd(saved.time) else null
+                val savedStart = savedRange?.start ?: "11:30"
+                val savedEnd = savedRange?.end ?: "20:30"
+                if (draft.start != savedStart || draft.end != savedEnd) return true
+            }
+            if (!sameHours(draft.leaveHours, saved?.leaveHours)) return true
+            if ((draft.leaveStart ?: "") != (saved?.leaveStart ?: "")) return true
+            if ((draft.leaveEnd ?: "") != (saved?.leaveEnd ?: "")) return true
+            if (!sameHours(draft.overtimeHours, saved?.overtimeHours)) return true
+        }
+        return false
+    }
+
+    private fun sameHours(a: Double?, b: Double?): Boolean {
+        if (a == null && b == null) return true
+        if (a == null || b == null) return false
+        return kotlin.math.abs(a - b) < 0.001
+    }
+
+    /** v1.3.7: 상세 시트에서 다른 달 날짜로 넘어가면 뒤쪽 달력의 표시 월도 함께 맞춥니다. */
+    private fun syncCalendarMonthTo(ds: String) {
+        val ym = DaySwipeLogic.monthOf(ds) ?: return
+        if (ym.first != viewYear || ym.second != viewMonth) {
+            viewYear = ym.first
+            viewMonth = ym.second
+            renderAll()
+        }
+    }
+
+    /** v1.3.7: 시트를 닫지 않고 내용만 짧게 밀어 넣으며 바꿉니다(다음날 → 오른쪽에서, 전날 → 왼쪽에서). */
+    private fun animateDayDetailSlide(root: View, dir: Int) {
+        val offset = dpF(28f) * if (dir == DaySwipeLogic.NEXT_DAY) 1f else -1f
+        root.animate().cancel()
+        root.translationX = offset
+        root.alpha = 0.35f
+        root.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(180L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
     }
 
     private fun renderDayDetailContent(
@@ -1002,6 +1109,16 @@ class MainActivity : AppCompatActivity() {
         pendingKind: String?
     ) {
         root.removeAllViews()
+        // v1.3.7: 스와이프 상태(현재 날짜·탭)를 최신으로 맞추고 미저장 입력 감지를 초기화합니다.
+        dayDetail?.let { st ->
+            if (st.dialog === dialog) {
+                st.ds = ds
+                st.tab = tab
+                st.pendingKind = pendingKind
+            }
+        }
+        dayMemoDirty = false
+        dayEditDraft = null
         val day = repo.getDay(ds)
         val isToday = ds == today.toString()
         val holiday = repo.getHoliday(ds)
@@ -1176,6 +1293,16 @@ class MainActivity : AppCompatActivity() {
         input.setHintTextColor(WcColors.DIM)
         input.background = bgRounded(WcColors.PANEL, 16f, WcColors.BORDER, 1f)
         input.setPadding(dp(12), dp(12), dp(12), dp(12))
+        // v1.3.7: 저장하지 않은 메모가 있으면 스와이프로 날짜를 넘기지 않도록 변경 여부를 추적합니다.
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (dayDetail?.tab == "memo") {
+                    dayMemoDirty = s?.toString().orEmpty().trim() != day?.memo.orEmpty().trim()
+                }
+            }
+        })
         body.addView(input, lpMatch().apply { topMargin = dp(10) })
 
         val btnRow = LinearLayout(this)
@@ -1667,6 +1794,8 @@ class MainActivity : AppCompatActivity() {
         overtimeHours: Double?
     ) {
         body.removeAllViews()
+        // v1.3.7: 저장 전 편집 초안을 기억해 두었다가, 저장하지 않은 채 스와이프하면 날짜 이동을 막습니다.
+        dayEditDraft = DayEditDraft(ds, selectedKind, startTime, endTime, leaveHours, leaveStart, leaveEnd, overtimeHours)
         val isWorkKind = WorkCalendarLogic.isWork(selectedKind)
         val isLeaveKind = selectedKind == "연차"
         val isOvertimeKind = WorkCalendarLogic.isOvertime(selectedKind)
