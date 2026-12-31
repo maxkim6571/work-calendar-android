@@ -31,11 +31,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -4737,7 +4739,8 @@ class MainActivity : AppCompatActivity() {
      * 그래서 명단에서 본인 이름을 고르는 다이얼로그를 띄워 설정에 저장한 뒤 바로 다시 반영합니다.
      */
     private fun handleExcelOutcome(outcome: XlsxTaskParser.WorkbookParse, bytes: ByteArray) {
-        if (outcome.matchedName == null && outcome.candidateNames.isNotEmpty()) {
+        // v1.3.5: 후보가 비어 있는 경우에도 팝업을 띄워 이름을 직접 입력해 저장할 수 있게 합니다.
+        if (outcome.matchedName == null) {
             runOnUiThread { showMyNamePicker(outcome, bytes) }
             return
         }
@@ -4745,37 +4748,163 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread { afterExcelImported(result) }
     }
 
-    /** v1.3.4: 엑셀 Name 칸 명단에서 내 이름을 한 번 고르면 설정에 저장하고 곧바로 다시 반영합니다. */
+    /**
+     * v1.3.4: 엑셀 Name 칸 명단에서 내 이름을 한 번 고르면 설정에 저장하고 곧바로 다시 반영합니다.
+     * v1.3.5: AlertDialog 는 setMessage 와 setItems 를 함께 주면 setItems 목록을 그리지 않고 메시지+취소만 보여 줍니다.
+     *         그래서 setView 로 커스텀 레이아웃(안내 · 검색창 · ListView · 직접 입력)을 넣어 명단이 항상 보이게 고쳤습니다.
+     */
     private fun showMyNamePicker(outcome: XlsxTaskParser.WorkbookParse, bytes: ByteArray) {
         val current = outcome.requestedName
-        val message = if (current.isBlank()) {
-            "설정의 '내 이름'이 비어 있어 엑셀에서 내 행을 찾지 못했어요.\n" +
-                "아래는 이 엑셀 Name 칸에 있는 이름들이에요. 본인 이름을 한 번 고르면 설정에 저장하고 바로 반영할게요."
+        val intro = if (current.isBlank()) {
+            "엑셀에서 내 이름을 찾지 못했어요.\n본인 이름을 선택하면 설정에 저장하고 바로 반영합니다."
         } else {
-            "'$current' 이름은 이 엑셀 Name 칸에 없어요.\n" +
-                "아래 명단에서 본인 이름을 고르면 설정을 바꾸고 바로 반영할게요."
+            "'$current' 이름은 이 엑셀에 없어요.\n본인 이름을 선택하면 설정에 저장하고 바로 반영합니다."
         }
-        val names = outcome.candidateNames.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("내 이름을 찾지 못했어요")
-            .setMessage(message)
-            .setItems(names) { _, which ->
-                val picked = names[which]
-                prefs().myName = picked
-                toast("내 이름을 '$picked'(으)로 저장했어요.")
-                Thread {
-                    try {
-                        val again = excelImporter.import(this, ByteArrayInputStream(bytes))
-                        val result = repo.importExcelDays(again.days)
-                        runOnUiThread { afterExcelImported(result) }
-                    } catch (e: Exception) {
-                        val msg = e.message ?: "엑셀을 다시 읽지 못했어요."
-                        runOnUiThread { showInfoDialog("엑셀(.xlsx) 가져오기 실패", msg) }
-                    }
-                }.start()
+        val allNames = outcome.candidateNames
+        val pad = dp(20)
+
+        // ── 커스텀 레이아웃 (LinearLayout vertical) ────────────────────────────
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, dp(6), pad, dp(4))
+        }
+
+        // 1) 상단 안내 (2줄)
+        val introView = makeText(intro, 14f, WcColors.DIM)
+        introView.setLineSpacing(dpF(3f), 1f)
+        root.addView(introView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        // 2) 실시간 검색 EditText
+        val search = EditText(this).apply {
+            hint = "이름 검색 (예: 홍길동)"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT
+            textSize = 15f
+            setTextColor(WcColors.TEXT)
+            setHintTextColor(WcColors.DIM)
+        }
+        val searchLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
+        root.addView(search, searchLp)
+
+        // 3) 스크롤 가능한 명단 ListView (화면 높이를 넘지 않게 고정 높이)
+        val dm = resources.displayMetrics
+        val screenDp = dm.heightPixels / dm.density
+        val listHeightDp = minOf(320f, screenDp * 0.45f).toInt().coerceAtLeast(160)
+        val listView = ListView(this).apply {
+            dividerHeight = dp(1)
+            setPadding(0, 0, 0, 0)
+        }
+        val listLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(listHeightDp)
+        ).apply { topMargin = dp(4) }
+        root.addView(listView, listLp)
+
+        // 3-b) 검색 결과가 없을 때 안내
+        val emptyHint = makeText("검색 결과가 없어요. 아래에 이름을 직접 입력해 저장할 수 있어요.", 13f, WcColors.DIM)
+        emptyHint.visibility = View.GONE
+        val emptyLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) }
+        root.addView(emptyHint, emptyLp)
+
+        // 4) 이름 직접 입력 + 저장하고 반영 (명단이 비었거나 검색 결과가 없을 때 표시)
+        val directBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (allNames.isEmpty()) View.VISIBLE else View.GONE
+        }
+        val directInput = EditText(this).apply {
+            hint = "이름 직접 입력"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT
+            textSize = 15f
+            setTextColor(WcColors.TEXT)
+            setHintTextColor(WcColors.DIM)
+        }
+        directBox.addView(directInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        lateinit var dialog: AlertDialog
+        val saveBtn = makeActionButton("저장하고 반영", Color.WHITE, WcColors.NAVY) {
+            val typed = directInput.text.toString().trim()
+            if (typed.isBlank()) {
+                toast("이름을 입력해 주세요.")
+            } else {
+                dialog.dismiss()
+                savePickedNameAndReimport(typed, bytes)
             }
+        }
+        directBox.addView(saveBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(8) })
+        val directLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) }
+        root.addView(directBox, directLp)
+
+        // 명단이 아예 없으면 검색창·리스트는 숨깁니다.
+        if (allNames.isEmpty()) {
+            search.visibility = View.GONE
+            listView.visibility = View.GONE
+        }
+
+        // ── 다이얼로그 (setMessage 없이 setView 만 사용) ────────────────────────
+        dialog = AlertDialog.Builder(this)
+            .setTitle("내 이름을 찾지 못했어요")
+            .setView(root)
             .setNegativeButton("취소", null)
             .showTracked()
+
+        val filtered = ArrayList<String>(allNames)
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, filtered)
+        listView.adapter = adapter
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val picked = filtered.getOrNull(position) ?: return@setOnItemClickListener
+            dialog.dismiss()
+            savePickedNameAndReimport(picked, bytes)
+        }
+
+        if (allNames.isNotEmpty()) {
+            search.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val matches = NamePickerFilter.filter(allNames, s?.toString() ?: "")
+                    filtered.clear()
+                    filtered.addAll(matches)
+                    adapter.notifyDataSetChanged()
+                    val empty = matches.isEmpty()
+                    emptyHint.visibility = if (empty) View.VISIBLE else View.GONE
+                    directBox.visibility = if (empty) View.VISIBLE else View.GONE
+                    listView.visibility = if (empty) View.GONE else View.VISIBLE
+                }
+            })
+        }
+    }
+
+    /** v1.3.5: 고른(또는 직접 입력한) 이름을 설정에 저장하고 엑셀을 곧바로 다시 파싱·병합합니다. */
+    private fun savePickedNameAndReimport(picked: String, bytes: ByteArray) {
+        prefs().myName = picked
+        toast("내 이름을 '$picked'(으)로 저장했어요.")
+        Thread {
+            try {
+                val again = excelImporter.import(this, ByteArrayInputStream(bytes))
+                if (again.matchedName == null) {
+                    runOnUiThread {
+                        toast("'$picked' 이름은 엑셀 명단에서 찾지 못했어요. 명단에 있는 이름 그대로 선택해 주세요.")
+                        showMyNamePicker(again, bytes)
+                    }
+                    return@Thread
+                }
+                val result = repo.importExcelDays(again.days)
+                runOnUiThread { afterExcelImported(result) }
+            } catch (e: Exception) {
+                val msg = e.message ?: "엑셀을 다시 읽지 못했어요."
+                runOnUiThread { showInfoDialog("엑셀(.xlsx) 가져오기 실패", msg) }
+            }
+        }.start()
     }
 
     private fun afterExcelImported(result: WorkDataRepository.ExcelImportResult) {
