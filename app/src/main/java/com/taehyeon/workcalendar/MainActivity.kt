@@ -4556,8 +4556,9 @@ class MainActivity : AppCompatActivity() {
                 val payload = ImportDownloader.download(targetUrl)
                 val ct = payload.contentType.lowercase(Locale.US)
                 if (ImportDownloader.looksLikeZip(payload.bytes) || ct.contains("spreadsheetml")) {
-                    val updates = excelImporter.import(this, ByteArrayInputStream(payload.bytes))
-                    if (updates.isEmpty()) {
+                    // v1.3.4: WorkbookParse(내 행을 찾았는지 · 명단 후보 포함) 그대로 받기
+                    val outcome = excelImporter.import(this, ByteArrayInputStream(payload.bytes))
+                    if (outcome.days.isEmpty()) {
                         runOnUiThread {
                             showInfoDialog(
                                 "링크 가져오기",
@@ -4567,8 +4568,7 @@ class MainActivity : AppCompatActivity() {
                         return@Thread
                     }
                     prefs().lastExcelUrl = rawUrl.trim()
-                    val result = repo.importExcelDays(updates)
-                    runOnUiThread { afterExcelImported(result) }
+                    handleExcelOutcome(outcome, payload.bytes)
                 } else if (ImportDownloader.looksLikeJson(payload.bytes)) {
                     val text = String(payload.bytes, Charsets.UTF_8)
                     val updates = ScheduleJsonImporter.parse(text)
@@ -4633,8 +4633,9 @@ class MainActivity : AppCompatActivity() {
                 val bytes = stream.use { readLimitedBytes(it, MAX_IMPORT_BYTES) }
                 if (bytes.isEmpty()) throw IllegalStateException("공유된 파일이 비어 있어요.")
                 if (XlsxTaskParser.looksLikeZip(bytes)) {
-                    val updates = excelImporter.import(this, ByteArrayInputStream(bytes))
-                    if (updates.isEmpty()) {
+                    // v1.3.4: WorkbookParse 그대로 받아 내 이름을 못 찾은 경우까지 처리
+                    val outcome = excelImporter.import(this, ByteArrayInputStream(bytes))
+                    if (outcome.days.isEmpty()) {
                         runOnUiThread {
                             showInfoDialog(
                                 "공유 파일 가져오기",
@@ -4643,8 +4644,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         return@Thread
                     }
-                    val result = repo.importExcelDays(updates)
-                    runOnUiThread { afterExcelImported(result) }
+                    handleExcelOutcome(outcome, bytes)
                 } else {
                     val text = String(bytes, Charsets.UTF_8)
                     val updates = ScheduleJsonImporter.parse(text)
@@ -4690,8 +4690,9 @@ class MainActivity : AppCompatActivity() {
                     return@Thread
                 }
                 if (XlsxTaskParser.looksLikeZip(bytes) || lower.endsWith(".xlsx")) {
-                    val updates = excelImporter.import(this, ByteArrayInputStream(bytes))
-                    if (updates.isEmpty()) {
+                    // v1.3.4: WorkbookParse 그대로 받아 내 이름을 못 찾은 경우까지 처리
+                    val outcome = excelImporter.import(this, ByteArrayInputStream(bytes))
+                    if (outcome.days.isEmpty()) {
                         runOnUiThread {
                             showInfoDialog(
                                 "엑셀(.xlsx) 가져오기",
@@ -4700,8 +4701,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         return@Thread
                     }
-                    val result = repo.importExcelDays(updates)
-                    runOnUiThread { afterExcelImported(result) }
+                    handleExcelOutcome(outcome, bytes)
                 } else {
                     val text = String(bytes, Charsets.UTF_8)
                     val updates = ScheduleJsonImporter.parse(text)
@@ -4728,6 +4728,54 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    /**
+     * v1.3.4: 엑셀 파싱 결과를 저장소에 병합합니다(백그라운드 스레드에서 호출).
+     * 설정의 '내 이름'이 비어 있거나 엑셀 Name 칸에 그 이름이 없어 내 행을 못 찾은 경우,
+     * 엑셀에 내 업무(type)가 하나도 안 들어와 그대로 병합하면 아무것도 바뀌지 않습니다(예전 '반영이 안 되네' 증상).
+     * 그래서 명단에서 본인 이름을 고르는 다이얼로그를 띄워 설정에 저장한 뒤 바로 다시 반영합니다.
+     */
+    private fun handleExcelOutcome(outcome: XlsxTaskParser.WorkbookParse, bytes: ByteArray) {
+        if (outcome.matchedName == null && outcome.candidateNames.isNotEmpty()) {
+            runOnUiThread { showMyNamePicker(outcome, bytes) }
+            return
+        }
+        val result = repo.importExcelDays(outcome.days)
+        runOnUiThread { afterExcelImported(result) }
+    }
+
+    /** v1.3.4: 엑셀 Name 칸 명단에서 내 이름을 한 번 고르면 설정에 저장하고 곧바로 다시 반영합니다. */
+    private fun showMyNamePicker(outcome: XlsxTaskParser.WorkbookParse, bytes: ByteArray) {
+        val current = outcome.requestedName
+        val message = if (current.isBlank()) {
+            "설정의 '내 이름'이 비어 있어 엑셀에서 내 행을 찾지 못했어요.\n" +
+                "아래는 이 엑셀 Name 칸에 있는 이름들이에요. 본인 이름을 한 번 고르면 설정에 저장하고 바로 반영할게요."
+        } else {
+            "'$current' 이름은 이 엑셀 Name 칸에 없어요.\n" +
+                "아래 명단에서 본인 이름을 고르면 설정을 바꾸고 바로 반영할게요."
+        }
+        val names = outcome.candidateNames.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("내 이름을 찾지 못했어요")
+            .setMessage(message)
+            .setItems(names) { _, which ->
+                val picked = names[which]
+                prefs().myName = picked
+                toast("내 이름을 '$picked'(으)로 저장했어요.")
+                Thread {
+                    try {
+                        val again = excelImporter.import(this, ByteArrayInputStream(bytes))
+                        val result = repo.importExcelDays(again.days)
+                        runOnUiThread { afterExcelImported(result) }
+                    } catch (e: Exception) {
+                        val msg = e.message ?: "엑셀을 다시 읽지 못했어요."
+                        runOnUiThread { showInfoDialog("엑셀(.xlsx) 가져오기 실패", msg) }
+                    }
+                }.start()
+            }
+            .setNegativeButton("취소", null)
+            .showTracked()
     }
 
     private fun afterExcelImported(result: WorkDataRepository.ExcelImportResult) {

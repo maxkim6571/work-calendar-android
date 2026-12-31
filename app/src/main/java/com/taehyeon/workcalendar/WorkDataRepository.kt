@@ -444,67 +444,17 @@ class WorkDataRepository private constructor(context: Context) {
     @Synchronized
     fun importExcelDays(updates: Map<String, DayInfo>): ExcelImportResult {
         ensureLoaded()
-        val protectedKinds = setOf("특근", "연차", "병가")
-        var taskCount = 0
-        var coworkerCount = 0
-        var updatedShifts = 0
-        var preservedProtected = 0
-        for ((ds, incoming) in updates) {
-            taskCount += incoming.tasks.size
-            coworkerCount += incoming.coworkers.size
-            val existing = days[ds]
-            val hasShift = incoming.type.isNotBlank()
-            val isProtected = existing != null && (existing.userEdited || existing.type in protectedKinds)
-            if (existing != null && isProtected) {
-                if (hasShift) preservedProtected++
-                // v1.2.7: existing.copy(...) 는 메모(memo)를 그대로 보존합니다.
-                days[ds] = existing.copy(
-                    tasks = if (incoming.tasks.isNotEmpty() || hasShift) incoming.tasks else existing.tasks,
-                    coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else existing.coworkers
-                )
-                continue
-            }
-            if (hasShift) {
-                val baseline: DayRef = existing?.original
-                    ?: existing?.takeIf { it.type.isNotBlank() }?.let { DayRef(it.type, it.time) }
-                    ?: DayRef(incoming.type, incoming.time)
-                days[ds] = DayInfo(
-                    type = incoming.type,
-                    time = incoming.time,
-                    tasks = incoming.tasks,
-                    coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else (existing?.coworkers ?: emptyList()),
-                    original = baseline,
-                    userEdited = false,
-                    // v1.2.7: 엑셀 업로드가 날짜 메모를 덮어쓰지 않도록 기존 메모를 보존
-                    memo = MemoJson.mergeMemo(incoming.memo, existing?.memo)
-                )
-                if (existing == null || existing.type != incoming.type || existing.time != incoming.time) updatedShifts++
-            } else {
-                if (existing != null) {
-                    days[ds] = existing.copy(
-                        tasks = existing.tasks,
-                        coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else existing.coworkers
-                    )
-                } else {
-                    days[ds] = DayInfo(
-                        type = "",
-                        time = "",
-                        tasks = emptyList(),
-                        coworkers = incoming.coworkers,
-                        original = null,
-                        userEdited = false,
-                        memo = MemoJson.mergeMemo(incoming.memo, null)
-                    )
-                }
-            }
-        }
+        // v1.3.4: 병합 규칙을 순수 Kotlin ExcelImportMerge로 분리(JVM 단위 테스트로 그대로 검증)
+        val merged = ExcelImportMerge.merge(days, updates)
+        days.clear()
+        days.putAll(merged.days)
         save()
         return ExcelImportResult(
             days = updates.size,
-            taskCount = taskCount,
-            coworkerCount = coworkerCount,
-            updatedShifts = updatedShifts,
-            preservedProtected = preservedProtected
+            taskCount = merged.taskCount,
+            coworkerCount = merged.coworkerCount,
+            updatedShifts = merged.updatedShifts,
+            preservedProtected = merged.preservedProtected
         )
     }
 

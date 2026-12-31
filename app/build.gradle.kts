@@ -11,8 +11,8 @@ android {
         applicationId = "com.taehyeon.workcalendar"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.3.3"
+        versionCode = 18
+        versionName = "1.3.4"
         // v1.2.4~: 앱 안 '버전 · 업데이트 내역' 표시용 배포 날짜
         buildConfigField("String", "BUILD_DATE", "\"2026-12-31\"")
     }
@@ -66,4 +66,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // JVM 단위 테스트에서 org.json(Android 내장)과 같은 구현을 쓰기 위한 테스트 전용 의존성
     testImplementation("org.json:json:20231013")
+    // v1.3.4: JVM 단위 테스트에서 XlsxTaskParser의 XmlPullParser(Android 내장 kxml2와 동일 계열)를 실제로 돌리기 위한 테스트 전용 의존성
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }

@@ -24,6 +24,10 @@ import org.xmlpull.v1.XmlPullParserFactory
  *  - 시트명 `YY-MM-DD` → `20YY-MM-DD`.
  *  - `targetName`(설정의 '내 이름')과 이름이 일치하는 행의 30분 슬롯을 연속 구간으로 병합하고,
  *    근무 시간 안 빈 칸은 `휴게`로 채웁니다. (targetName이 비어 있으면 이름이 '나'인 행을 찾습니다.)
+ *    v1.3.4: 이름은 공백·대소문자·괄호 닉네임을 무시하고 단계적으로 맞춥니다.
+ *    (정확히 같음 → 괄호 앞 이름 같음 `김철수` ↔ `김철수(닉)` → 괄호 안 닉네임 같음 → 이름 포함)
+ *    그래도 내 행을 못 찾으면 [parseWorkbook]의 `matchedName`이 null로 돌아오고,
+ *    화면에서 엑셀 명단(`candidateNames`) 중 본인 이름을 골라 설정에 저장할 수 있습니다.
  *  - 업무 구분(TPR근무/1층근무)은 내 업무 시간 중 TPR 바닥업무(팔타·엘베·롤테·DD·상하차·리턴·TPR)가
  *    더 많으면 TPR근무, 아니면(동률 포함) 1층근무.
  *  - 다른 직원 행은 선언된 근무 시간 범위(30분 경계로 반올림) 안 빈 칸을 `휴게`로 채워 `coworkers`로 만들고,
@@ -32,6 +36,8 @@ import org.xmlpull.v1.XmlPullParserFactory
 object XlsxTaskParser {
 
     private val DATE_SHEET = Regex("^\\d{2}-\\d{2}-\\d{2}$")
+    private val WHITESPACE = Regex("\\s+")
+    private val PAREN = Regex("\\(([^)]+)\\)")
     private val TIME_TEXT = Regex("^\\s*(\\d{1,2}):(\\d{2})\\s*[-~]\\s*(\\d{1,2}):(\\d{2})")
     private val SKIP_NAMES = setOf("SO")
     private const val MAX_ENTRY_BYTES = 24 * 1024 * 1024
@@ -52,10 +58,31 @@ object XlsxTaskParser {
     )
 
     /**
+     * [parseWorkbook] 결과.
+     * @param days `yyyy-MM-dd` → 하루치 근무 정보
+     * @param requestedName 설정에서 받은 '내 이름'(trim, 빈 값일 수 있음)
+     * @param matchedName 엑셀에서 실제로 찾은 내 행의 이름(못 찾으면 null)
+     * @param candidateNames 날짜 시트 Name 열에 나온 이름 후보(중복 제거, 가나다순). 내 이름을 못 찾았을 때 고르는 용도
+     */
+    data class WorkbookParse(
+        val days: Map<String, DayInfo>,
+        val requestedName: String,
+        val matchedName: String?,
+        val candidateNames: List<String>
+    )
+
+    /**
      * 워크북 전체를 읽어 `yyyy-MM-dd` → [DayInfo] 맵으로 돌려줍니다.
      * @param targetName 내 행을 찾을 이름(설정의 '내 이름'). 비어 있으면 이름이 '나'인 행을 찾습니다.
      */
-    fun parse(input: InputStream, targetName: String = ""): Map<String, DayInfo> {
+    fun parse(input: InputStream, targetName: String = ""): Map<String, DayInfo> =
+        parseWorkbook(input, targetName).days
+
+    /**
+     * 워크북 전체를 읽고, 내 행을 찾았는지(`matchedName`)와 명단 후보(`candidateNames`)까지 함께 돌려줍니다.
+     * @param targetName 내 행을 찾을 이름(설정의 '내 이름'). 비어 있으면 이름이 '나'인 행을 찾습니다.
+     */
+    fun parseWorkbook(input: InputStream, targetName: String = ""): WorkbookParse {
         val entries = readEntries(input)
         val shared = entries["xl/sharedStrings.xml"]?.let { parseSharedStrings(it) } ?: emptyList()
         val wb = entries["xl/workbook.xml"]
@@ -63,14 +90,23 @@ object XlsxTaskParser {
         val rels = entries["xl/_rels/workbook.xml.rels"]?.let { parseRels(it) } ?: emptyMap()
         val sheets = parseWorkbookSheets(wb)
         val out = LinkedHashMap<String, DayInfo>()
+        val candidates = HashSet<String>()
+        var matched: String? = null
         for ((sheetName, rid) in sheets) {
             if (!DATE_SHEET.matches(sheetName)) continue
             val path = rels[rid]?.let { resolveTarget(it) } ?: continue
             val bytes = entries[path] ?: continue
-            val day = parseDateSheet(bytes, shared, targetName) ?: continue
-            out["20$sheetName"] = day
+            val sheet = parseDateSheet(bytes, shared, targetName, candidates) ?: continue
+            out["20$sheetName"] = sheet.day
+            if (matched == null && sheet.matchedName != null) matched = sheet.matchedName
         }
-        return out
+        val ordered = candidates.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
+        return WorkbookParse(
+            days = out,
+            requestedName = targetName.trim(),
+            matchedName = matched,
+            candidateNames = ordered
+        )
     }
 
     /** ZIP 매직바이트(`PK`)인지 확인 — .xlsx / .zip 판별용 */
@@ -311,7 +347,14 @@ object XlsxTaskParser {
 
     // ── 날짜 시트 파싱 ──
 
-    private fun parseDateSheet(bytes: ByteArray, shared: List<String>, targetName: String = ""): DayInfo? {
+    private class SheetResult(val day: DayInfo, val matchedName: String?)
+
+    private fun parseDateSheet(
+        bytes: ByteArray,
+        shared: List<String>,
+        targetName: String = "",
+        candidateNames: MutableSet<String>? = null
+    ): SheetResult? {
         val rows = parseRows(bytes, shared)
 
         // 레이아웃 찾기: 1~7행에서 Shift / Name 열 위치
@@ -396,12 +439,13 @@ object XlsxTaskParser {
             people.add(Person(name, shift, timeText, declared, runs))
         }
 
-        val key = targetName.trim()
-        val target = if (key.isNotEmpty()) {
-            people.firstOrNull { it.name.contains(key) }
-        } else {
-            people.firstOrNull { it.name.trim() == "나" }
+        if (candidateNames != null) {
+            for (p in people) {
+                if (p.name.isNotBlank() && !SKIP_NAMES.contains(p.name)) candidateNames.add(p.name)
+            }
         }
+
+        val target = findTarget(people, targetName)
         var tasks: List<TaskItem> = emptyList()
         var dayType = ""
         var dayTime = ""
@@ -462,7 +506,44 @@ object XlsxTaskParser {
             coworkers.add(Coworker(p.name, p.shift, cwTime, group, cwTasks))
         }
 
-        return DayInfo(type = dayType, time = dayTime, tasks = tasks, coworkers = coworkers)
+        return SheetResult(
+            day = DayInfo(type = dayType, time = dayTime, tasks = tasks, coworkers = coworkers),
+            matchedName = target?.name
+        )
+    }
+
+    /** 공백·대소문자를 무시한 이름 비교용 문자열 */
+    private fun normName(s: String): String = s.replace(WHITESPACE, "").lowercase(java.util.Locale.US)
+
+    /** 괄호 닉네임을 뺀 이름 (`김철수(닉)` → `김철수`) */
+    private fun baseName(s: String): String {
+        val n = normName(s)
+        val i = n.indexOf('(')
+        return if (i > 0) n.substring(0, i) else n
+    }
+
+    /** 괄호 안 닉네임들 (`김철수(닉)` → [`닉`]) */
+    private fun aliasNames(s: String): List<String> =
+        PAREN.findAll(s).map { normName(it.groupValues[1]) }.filter { it.isNotEmpty() }.toList()
+
+    /**
+     * 엑셀 명단에서 '내 행'을 찾습니다.
+     *  1) 정확히 같은 이름 (공백·대소문자 무시)
+     *  2) 괄호 닉네임을 뺀 이름이 같음 (설정 `김철수` ↔ 엑셀 `김철수(닉)`)
+     *  3) 괄호 안 닉네임과 같음 (설정 `닉` ↔ 엑셀 `김철수(닉)`)
+     *  4) 이름에 포함 (가장 짧은 이름 우선)
+     * targetName이 비어 있으면 이름이 `나` / `(나)`인 행을 찾습니다.
+     */
+    private fun findTarget(people: List<Person>, targetName: String): Person? {
+        val key = normName(targetName)
+        if (key.isEmpty()) {
+            return people.firstOrNull { val n = normName(it.name); n == "나" || n == "(나)" }
+        }
+        people.firstOrNull { normName(it.name) == key }?.let { return it }
+        people.firstOrNull { baseName(it.name) == key }?.let { return it }
+        people.firstOrNull { aliasNames(it.name).any { a -> a == key } }?.let { return it }
+        return people.filter { normName(it.name).contains(key) }
+            .minByOrNull { normName(it.name).length }
     }
 
     private fun parseTimeText(t: String): IntArray? {

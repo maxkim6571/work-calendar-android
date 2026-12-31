@@ -80,7 +80,7 @@ object ImportDownloader {
                 conn.readTimeout = 30000
                 conn.instanceFollowRedirects = false
                 conn.requestMethod = "GET"
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) WorkCalendar/1.3.3")
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) WorkCalendar/1.3.4")
                 conn.setRequestProperty(
                     "Accept",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json, */*"
