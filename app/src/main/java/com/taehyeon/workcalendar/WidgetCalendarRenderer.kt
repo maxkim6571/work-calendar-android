@@ -52,7 +52,7 @@ object WidgetCalendarRenderer {
         paint.color = Color.WHITE
         val cardRect = RectF(0f, 0f, wf, hf)
         canvas.drawRoundRect(cardRect, cardRadius, cardRadius, paint)
-        // v1.2.7: 설정한 달력 배경(IKEA 워터마크 · 순백 · 내 사진 + 투명도 5~40%)을 월간 위젯에도 반영
+        // v1.2.7: 설정한 달력 배경(달력 워터마크 · 순백 · 내 사진 + 투명도 5~40%)을 월간 위젯에도 반영
         val prefs = UserPrefs.get(context)
         val bgMode = prefs.bgMode
         val bgOpacity = prefs.bgOpacity
@@ -138,13 +138,13 @@ object WidgetCalendarRenderer {
             val cellRadius = colW * 0.16f
 
             if (isToday) {
-                // v1.3.1: 앱 달력과 같은 톤 — 연한 파란 배경 + IKEA 블루(#0058AB) 굵은 테두리
+                // v1.3.1: 앱 달력과 같은 톤 — 연한 파란 배경 + 파랑(#0058AB) 굵은 테두리
                 paint.style = Paint.Style.FILL
                 paint.color = WcColors.TODAY_BG
                 canvas.drawRoundRect(rect, cellRadius, cellRadius, paint)
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = density * 2.4f
-                paint.color = WcColors.IKEA_BLUE
+                paint.color = WcColors.ACCENT_BLUE
                 val inner = RectF(rect)
                 inner.inset(paint.strokeWidth / 2f, paint.strokeWidth / 2f)
                 canvas.drawRoundRect(inner, cellRadius, cellRadius, paint)
@@ -174,7 +174,7 @@ object WidgetCalendarRenderer {
             var dateRowEndX = left + cellPad + numW + cellPad * 0.4f
 
             if (isToday) {
-                // v1.3.1: 오늘 숫자는 IKEA 블루 둥근 배지 위 흰색 반전 숫자로 표시
+                // v1.3.1: 오늘 숫자는 파랑 둥근 배지 위 흰색 반전 숫자로 표시
                 val badgePadX = cellPad * 0.45f
                 val badgeH = minOf(dateRowH, dateSize * 1.5f)
                 val badgeRect = RectF(
@@ -184,13 +184,13 @@ object WidgetCalendarRenderer {
                     dateCy + badgeH / 2f
                 )
                 paint.style = Paint.Style.FILL
-                paint.color = WcColors.IKEA_BLUE
+                paint.color = WcColors.ACCENT_BLUE
                 canvas.drawRoundRect(badgeRect, badgeH * 0.32f, badgeH * 0.32f, paint)
                 textPaint.color = Color.WHITE
                 drawCenteredY(canvas, dayStr, badgeRect.centerX(), dateCy, textPaint, true)
                 dateRowEndX = badgeRect.right + cellPad * 0.4f
 
-                // "오늘" 배지: IKEA 옐로 필 + IKEA 블루 글자 (자리가 모자라면 글자를 줄이고 그래도 안 되면 생략)
+                // "오늘" 배지: 노랑 필 + 파랑 글자 (자리가 모자라면 글자를 줄이고 그래도 안 되면 생략)
                 val pillText = "오늘"
                 var pillSize = dateSize * 0.62f
                 val minPill = dateSize * 0.42f
@@ -203,9 +203,9 @@ object WidgetCalendarRenderer {
                     if (px + pw <= right - cellPad * 0.3f) {
                         val pr = RectF(px, dateCy - ph / 2f, px + pw, dateCy + ph / 2f)
                         paint.style = Paint.Style.FILL
-                        paint.color = WcColors.IKEA_YELLOW
+                        paint.color = WcColors.ACCENT_YELLOW
                         canvas.drawRoundRect(pr, ph / 2f, ph / 2f, paint)
-                        textPaint.color = WcColors.IKEA_BLUE
+                        textPaint.color = WcColors.ACCENT_BLUE
                         drawCenteredY(canvas, pillText, pr.centerX(), pr.centerY(), textPaint, true)
                         dateRowEndX = pr.right + cellPad * 0.4f
                         break

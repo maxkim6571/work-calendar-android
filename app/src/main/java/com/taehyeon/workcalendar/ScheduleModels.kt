@@ -69,15 +69,10 @@ object WcColors {
     val SAT = 0xFF2563EB.toInt()
     val TODAY_BG = 0xFFDBE7F7.toInt()
 
-    // v1.2.2 이케아 공식 블루·노랑 (런처 아이콘·달력 화면 포인트)
-    val IKEA_BLUE = 0xFF0058AB.toInt()
-    val IKEA_YELLOW = 0xFFFBD914.toInt()
-    val IKEA_BLUE_TEXT = 0xFF0058A3.toInt()
-
-    // 달력 배경 워터마크용 아주 옅은 이케아 간판 색 (alpha 0.06~0.12)
-    val IKEA_WM_PLATE = 0x0F0058AB.toInt()   // 약 6%
-    val IKEA_WM_OVAL = 0x1EFBD914.toInt()    // 약 12%
-    val IKEA_WM_TEXT = 0x160058A3.toInt()    // 약 9%
+    // v1.2.2 파랑·노랑 포인트 색 (런처 아이콘·달력 화면 포인트) — v1.3.6부터 브랜드 이름 없이 사용
+    val ACCENT_BLUE = 0xFF0058AB.toInt()
+    val ACCENT_YELLOW = 0xFFFBD914.toInt()
+    val ACCENT_BLUE_TEXT = 0xFF0058A3.toInt()
 
     data class KindColors(val bg: Int, val text: Int, val solid: Int)
 
@@ -127,7 +122,7 @@ object WcColors {
 
     val COLOR_PRESETS: List<KindPreset> = listOf(
         // 파랑·하늘 계열
-        preset("ikea-blue", "이케아 블루", 0xFFDBEAFE, 0xFF1D4ED8, 0xFF2563EB),
+        preset("soft-blue", "소프트 블루", 0xFFDBEAFE, 0xFF1D4ED8, 0xFF2563EB),
         preset("sky", "스카이 블루", 0xFFE0F2FE, 0xFF0369A1, 0xFF0284C7),
         preset("ice", "아이스 블루", 0xFFE3F4FB, 0xFF0B6BA8, 0xFF3B9FD8),
         preset("indigo", "인디고", 0xFFE0E7FF, 0xFF4338CA, 0xFF4F46E5),
@@ -158,13 +153,13 @@ object WcColors {
 
         // ── v1.2.6 비비드 · 진한 색 16종 (흰 글자 또는 어두운 글자로 대비 확보) ──
         preset("v-navy", "네이비", 0xFF1E3A8A, 0xFFFFFFFF, 0xFF172E6E, true),
-        preset("v-ikea-blue", "이케아 딥 블루", 0xFF0058AB, 0xFFFFFFFF, 0xFF004A91, true),
+        preset("v-deep-blue", "딥 블루", 0xFF0058AB, 0xFFFFFFFF, 0xFF004A91, true),
         preset("v-royal-blue", "로얄 블루", 0xFF2563EB, 0xFFFFFFFF, 0xFF1D4ED8, true),
         preset("v-sky", "비비드 스카이", 0xFF0284C7, 0xFFFFFFFF, 0xFF0369A1, true),
         preset("v-teal", "딥 티얼", 0xFF0F766E, 0xFFFFFFFF, 0xFF115E59, true),
         preset("v-emerald", "딥 에메랄드", 0xFF047857, 0xFFFFFFFF, 0xFF065F46, true),
         preset("v-forest", "포레스트 그린", 0xFF15803D, 0xFFFFFFFF, 0xFF166534, true),
-        preset("v-ikea-yellow", "이케아 옐로", 0xFFFBD914, 0xFF111827, 0xFFA16207, true),
+        preset("v-bright-yellow", "브라이트 옐로", 0xFFFBD914, 0xFF111827, 0xFFA16207, true),
         preset("v-orange", "선명한 오렌지", 0xFFC2410C, 0xFFFFFFFF, 0xFF9A3412, true),
         preset("v-crimson", "크림슨 레드", 0xFFDC2626, 0xFFFFFFFF, 0xFFB91C1C, true),
         preset("v-magenta", "핫마젠타", 0xFFDB2777, 0xFFFFFFFF, 0xFFBE185D, true),
@@ -180,7 +175,7 @@ object WcColors {
 
     /** 구분별 기본 프리셋(프리셋 목록에 있음). "기본색"으로 되돌리면 이 색이 됩니다. */
     val DEFAULT_PRESET_ID: Map<String, String> = mapOf(
-        "TPR근무" to "ikea-blue",
+        "TPR근무" to "soft-blue",
         "1층근무" to "apricot",
         "백룸근무" to "teal",
         "연장근무" to "indigo",

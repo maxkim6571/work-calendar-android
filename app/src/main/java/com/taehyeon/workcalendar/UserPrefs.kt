@@ -53,9 +53,9 @@ class UserPrefs private constructor(context: Context) {
         }
 
     // ── v1.2.7 달력 배경 설정 ──
-    /** "ikea"(기본 IKEA 워터마크) / "none"(순백) / "photo"(내 사진) */
+    /** "pattern"(기본 달력 워터마크) / "none"(순백) / "photo"(내 사진) */
     var bgMode: String
-        get() = BackgroundSettings.normalizeMode(prefs.getString(KEY_BG_MODE, BackgroundSettings.MODE_IKEA))
+        get() = BackgroundSettings.normalizeMode(prefs.getString(KEY_BG_MODE, BackgroundSettings.MODE_PATTERN))
         set(value) {
             prefs.edit().putString(KEY_BG_MODE, BackgroundSettings.normalizeMode(value)).apply()
         }

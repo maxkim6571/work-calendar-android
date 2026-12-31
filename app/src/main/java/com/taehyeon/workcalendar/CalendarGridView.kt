@@ -12,7 +12,6 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import androidx.core.graphics.PathParser
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -65,12 +64,8 @@ class CalendarGridView @JvmOverloads constructor(
     private val boldTypeface = Typeface.create("sans-serif", Typeface.BOLD)
     private val normalTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
 
-    // v1.2.2: 달력 배경 이케아 간판 워터마크 패스 (공식 ikea.svg 100x40 좌표계, IkeaSign과 동일)
-    private val ikeaOvalPath: Path by lazy { PathParser.createPathFromPathData(IkeaSign.OVAL_PATH) }
-    private val ikeaLettersPath: Path by lazy { PathParser.createPathFromPathData(IkeaSign.LETTERS_PATH) }
-
-    // v1.2.7: 달력 배경 설정 — "ikea"(기본) / "none"(순백) / "photo"(내 사진) + 투명도 5~40%
-    private var bgMode: String = BackgroundSettings.MODE_IKEA
+    // v1.2.7: 달력 배경 설정 — "pattern"(기본 달력 워터마크) / "none"(순백) / "photo"(내 사진) + 투명도 5~40%
+    private var bgMode: String = BackgroundSettings.MODE_PATTERN
     private var bgOpacity: Int = BackgroundSettings.DEFAULT_OPACITY
     private var bgPhoto: Bitmap? = null
 
@@ -173,7 +168,7 @@ class CalendarGridView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (cellRects.isEmpty() || cellRects.size != rows * 7) buildCells(width)
-        // v1.2.2~v1.2.7: 날짜·근무 블록 뒤에 IKEA 워터마크 / 순백 / 내 사진 배경
+        // v1.2.2~v1.3.6: 날짜·근무 블록 뒤에 달력 워터마크 / 순백 / 내 사진 배경
         drawBackdrop(canvas)
         for (i in cellRects.indices) {
             drawCell(canvas, cellRects[i], cellDates[i])
@@ -182,7 +177,7 @@ class CalendarGridView @JvmOverloads constructor(
 
     /**
      * 달력 격자 뒤 배경 (v1.2.7):
-     *  - "ikea" : IKEA 간판 워터마크 (기본, 투명도 10% = v1.2.2 모양)
+     *  - "pattern" : 달력 모양 워터마크 (기본, 투명도 10% 기준)
      *  - "none" : 순백 (아무것도 그리지 않음)
      *  - "photo": 내 사진을 centerCrop + 선택한 투명도(5~40%)로 깔아 줍니다.
      */
@@ -201,7 +196,7 @@ class CalendarGridView @JvmOverloads constructor(
         val alpha = if (inMonth) 255 else (255 * 0.38f).toInt()
         val radius = dp(12f)
 
-        // 오늘: 연한 파란 배경 + v1.3.1 IKEA 블루(#0058AB) 2.5dp 굵은 테두리
+        // 오늘: 연한 파란 배경 + v1.3.1 파랑(#0058AB) 2.5dp 굵은 테두리
         //  → 사진·워터마크·커스텀 색 배경 위에서도 "오늘"이 한눈에 띄게 합니다.
         if (isToday) {
             paint.style = Paint.Style.FILL
@@ -210,7 +205,7 @@ class CalendarGridView @JvmOverloads constructor(
 
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = dp(2.5f)
-            paint.color = WcColors.IKEA_BLUE
+            paint.color = WcColors.ACCENT_BLUE
             val inner = RectF(rect)
             inner.inset(dp(1.25f), dp(1.25f))
             canvas.drawRoundRect(inner, radius, radius, paint)
@@ -248,7 +243,7 @@ class CalendarGridView @JvmOverloads constructor(
         var dateRowEndX = left + numW
 
         if (isToday) {
-            // v1.3.1: 오늘 숫자는 IKEA 블루 둥근 배지 위에 흰색 반전 숫자로 표시합니다.
+            // v1.3.1: 오늘 숫자는 파랑 둥근 배지 위에 흰색 반전 숫자로 표시합니다.
             val badgePadX = dp(1.2f)
             val badgeRect = RectF(
                 left,
@@ -257,13 +252,13 @@ class CalendarGridView @JvmOverloads constructor(
                 dateCy + dateRowH / 2f
             )
             paint.style = Paint.Style.FILL
-            paint.color = WcColors.IKEA_BLUE
+            paint.color = WcColors.ACCENT_BLUE
             canvas.drawRoundRect(badgeRect, dp(6f), dp(6f), paint)
             textPaint.color = Color.WHITE
             drawCenteredIn(canvas, dayNum, badgeRect.centerX(), dateCy, textPaint)
             dateRowEndX = badgeRect.right
 
-            // "오늘" 배지: IKEA 옐로 필 + IKEA 블루 글자. 자리가 모자라면 글자를 줄이고 그래도 안 되면 생략.
+            // "오늘" 배지: 노랑 필 + 파랑 글자. 자리가 모자라면 글자를 줄이고 그래도 안 되면 생략.
             val pillText = "오늘"
             val pillMin = dp(if (mini) 6f else 7f)
             var pillSize = dp(if (mini) 8f else 9f)
@@ -276,9 +271,9 @@ class CalendarGridView @JvmOverloads constructor(
                 if (pillLeft + pw <= right + dp(0.5f)) {
                     val pillRect = RectF(pillLeft, dateCy - ph / 2f, pillLeft + pw, dateCy + ph / 2f)
                     paint.style = Paint.Style.FILL
-                    paint.color = WcColors.IKEA_YELLOW
+                    paint.color = WcColors.ACCENT_YELLOW
                     canvas.drawRoundRect(pillRect, ph / 2f, ph / 2f, paint)
-                    textPaint.color = WcColors.IKEA_BLUE
+                    textPaint.color = WcColors.ACCENT_BLUE
                     drawCenteredIn(canvas, pillText, pillRect.centerX(), pillRect.centerY(), textPaint)
                     dateRowEndX = pillRect.right
                     break

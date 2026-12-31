@@ -439,7 +439,7 @@ object WorkCalendarLogic {
         return out
     }
 
-    // ── v1.2.2 이케아코리아 공식 연차 규정 ──
+    // ── v1.2.2 공식 연차 규정 ──
     //  - 1년 미만: 한 달 개근할 때마다 1일 (최대 11일) → accruals()
     //  - 1년 이상: 연 20일, 최초 1년 초과 후 매 2년마다 +1일, 최대 25일
     //    → min(25, 20 + max(0, (completedYears - 1) / 2))
@@ -457,7 +457,7 @@ object WorkCalendarLogic {
         return if (years < 0) 0 else years
     }
 
-    /** 만 [completedYears]년 근속 시 부여되는 이케아코리아 연차 일수 (1년 미만은 0). */
+    /** 만 [completedYears]년 근속 시 부여되는 연차 일수 (1년 미만은 0). */
     fun annualLeaveDays(completedYears: Int): Int {
         if (completedYears < 1) return 0
         return minOf(25, 20 + maxOf(0, (completedYears - 1) / 2))

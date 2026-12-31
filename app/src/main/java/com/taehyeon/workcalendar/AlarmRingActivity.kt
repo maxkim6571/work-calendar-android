@@ -153,7 +153,7 @@ class AlarmRingActivity : AppCompatActivity() {
             isSnooze -> "⏰ 출근 알람 · 다시 울림"
             else -> "⏰ 출근 알람"
         }
-        root.addView(text(topTitle, 20f, WcColors.IKEA_YELLOW, true), match())
+        root.addView(text(topTitle, 20f, WcColors.ACCENT_YELLOW, true), match())
 
         val clock = text(WorkCalendarLogic.nowHM(), 68f, Color.WHITE, true)
         clockTv = clock
@@ -180,7 +180,7 @@ class AlarmRingActivity : AppCompatActivity() {
         }
         if (todayShift.isNotBlank()) {
             root.addView(
-                text(todayShift, 16f, WcColors.IKEA_YELLOW, true),
+                text(todayShift, 16f, WcColors.ACCENT_YELLOW, true),
                 match().apply { topMargin = dp(10) }
             )
         }

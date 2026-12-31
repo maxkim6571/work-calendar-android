@@ -3,12 +3,12 @@ package com.taehyeon.workcalendar
 /**
  * v1.2.7 달력 배경 설정 (순수 Kotlin — JVM 단위 테스트로 검증).
  *
- * - bgMode: "ikea"(기본 IKEA 워터마크) / "none"(순백) / "photo"(내 사진)
+ * - bgMode: "pattern"(기본 달력 워터마크) / "none"(순백) / "photo"(내 사진)
  * - bgOpacity: 5 ~ 40 (정수 %, 기본 10 / 내 사진 선택 시 기본 15)
  * - 내 사진: filesDir/calendar_bg.jpg (최대 1280px 로 축소·EXIF 회전 보정 후 저장)
  */
 object BackgroundSettings {
-    const val MODE_IKEA = "ikea"
+    const val MODE_PATTERN = "pattern"
     const val MODE_NONE = "none"
     const val MODE_PHOTO = "photo"
 
@@ -20,17 +20,18 @@ object BackgroundSettings {
     const val MAX_PHOTO_PX = 1280
     const val PHOTO_FILE_NAME = "calendar_bg.jpg"
 
-    // 기준 투명도 10%에서의 IKEA 워터마크 알파 (기존 v1.2.2 값과 동일)
+    // 기준 투명도 10%에서의 달력 워터마크 알파 (v1.2.2 값과 동일)
     const val BASE_ALPHA_PLATE = 15   // 0x0F ≈ 6%
     const val BASE_ALPHA_OVAL = 30    // 0x1E ≈ 12%
     const val BASE_ALPHA_TEXT = 22    // 0x16 ≈ 9%
 
-    /** 알 수 없는 값이면 기본 "ikea" 로 보정합니다. */
+    /** 알 수 없는 값(예전 저장값 포함)이면 기본 "pattern" 으로 보정합니다. */
     fun normalizeMode(mode: String?): String =
         when (mode?.trim()?.lowercase()) {
             MODE_NONE -> MODE_NONE
             MODE_PHOTO -> MODE_PHOTO
-            else -> MODE_IKEA
+            MODE_PATTERN -> MODE_PATTERN
+            else -> MODE_PATTERN
         }
 
     /** 투명도(%)를 5~40 범위로 보정합니다. */

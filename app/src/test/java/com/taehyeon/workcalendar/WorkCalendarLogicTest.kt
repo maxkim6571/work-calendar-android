@@ -6,7 +6,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * v1.2.2 이케아코리아 연차 규정 JVM 단위 테스트.
+ * v1.2.2 공식 연차 규정 JVM 단위 테스트.
  *  - 1년 미만(0~11개월): 한 달 개근마다 1일, 최대 11일
  *  - 1년 이상: 연 20일, 최초 1년 초과 후 매 2년마다 +1일, 최대 25일
  *  - 입사(첫 근무일) 2026-12-01 기준
@@ -38,7 +38,7 @@ class WorkCalendarLogicTest {
     }
 
     @Test
-    fun ikeaAnnualRule_anniversaryAndMonthEnd() {
+    fun annualLeaveRule_anniversaryAndMonthEnd() {
         // 2027-12: 1년차 도래 → 20일
         assertEquals(20, on(2027, 12, 1))
         assertEquals(20, monthEnd(2027, 12))

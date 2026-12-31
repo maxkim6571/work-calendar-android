@@ -50,7 +50,7 @@ class WorkStyleTest {
 
     @Test
     fun vividPresets_haveStrongContrast() {
-        // v1.2.6: 비비드·진한 색은 흰 글자(또는 이케아 옐로의 어두운 글자)로 WCAG AA(3:1 이상, 대부분 4.5:1) 확보
+        // v1.2.6: 비비드·진한 색은 흰 글자(또는 브라이트 옐로의 어두운 글자)로 WCAG AA(3:1 이상, 대부분 4.5:1) 확보
         val vivid = WcColors.COLOR_PRESETS.filter { it.vivid }
         assertEquals(16, vivid.size)
         for (p in vivid) {
@@ -64,7 +64,7 @@ class WorkStyleTest {
         }
         // 인기 비비드 색이 실제로 들어 있는지
         val labels = vivid.map { it.label }
-        assertTrue(labels.containsAll(listOf("네이비", "이케아 딥 블루", "딥 에메랄드", "와인", "차콜 블랙")))
+        assertTrue(labels.containsAll(listOf("네이비", "딥 블루", "딥 에메랄드", "와인", "차콜 블랙")))
     }
 
     private fun contrastRatio(a: Int, b: Int): Double {

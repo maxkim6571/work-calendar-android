@@ -92,14 +92,14 @@ class AppUpdaterTest {
     fun changelog_listsCurrentThroughFirstVersion() {
         val versions = AppChangelog.ENTRIES.map { it.version }
         assertEquals(AppChangelog.currentVersion, versions.first())
-        assertEquals("1.3.5", versions.first())
+        assertEquals("1.3.6", versions.first())
         assertEquals("1.0.0", versions.last())
         assertEquals(
-            listOf("1.3.5", "1.3.4", "1.3.3", "1.3.2", "1.3.1", "1.3.0", "1.2.9", "1.2.8", "1.2.7", "1.2.6", "1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
+            listOf("1.3.6", "1.3.5", "1.3.4", "1.3.3", "1.3.2", "1.3.1", "1.3.0", "1.2.9", "1.2.8", "1.2.7", "1.2.6", "1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
             versions
         )
         for (entry in AppChangelog.ENTRIES) {
-            val expectedDate = if (entry.version == "1.3.5" || entry.version == "1.3.4" || entry.version == "1.3.3" || entry.version == "1.3.2" || entry.version == "1.3.1" || entry.version == "1.3.0" || entry.version == "1.2.9" || entry.version == "1.2.8") "2026-12-31" else "2026-12-30"
+            val expectedDate = if (entry.version == "1.3.6" || entry.version == "1.3.5" || entry.version == "1.3.4" || entry.version == "1.3.3" || entry.version == "1.3.2" || entry.version == "1.3.1" || entry.version == "1.3.0" || entry.version == "1.2.9" || entry.version == "1.2.8") "2026-12-31" else "2026-12-30"
             assertEquals(expectedDate, entry.date)
             assertTrue("${entry.version}: 항목이 비어 있으면 안 됩니다", entry.items.isNotEmpty())
         }

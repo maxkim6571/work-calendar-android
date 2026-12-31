@@ -757,7 +757,7 @@ class MainActivity : AppCompatActivity() {
         val viewedEnd = YearMonth.of(viewYear, viewMonth).atEndOfMonth().toString()
         val isCurOrFuture = viewYear * 12 + viewMonth >= today.year * 12 + today.monthValue
         val go = if (isCurOrFuture) viewedEnd else todayStr
-        // v1.2.2: 1년 미만은 월차 1~11일, 1년 이상은 이케아코리아 규정(연 20일 · 매 2년마다 +1일 · 최대 25일)
+        // v1.2.2: 1년 미만은 월차 1~11일, 1년 이상은 회사 규정(연 20일 · 매 2년마다 +1일 · 최대 25일)
         val autoEarned = WorkCalendarLogic.earnedLeave(leave.firstWorkDate, go)
         val earned = leave.manualAccrued ?: autoEarned
         var usedAnnualDays = 0.0
@@ -2943,7 +2943,7 @@ class MainActivity : AppCompatActivity() {
         if (accruals.size >= 2) {
             intro.append(" ${WorkCalendarLogic.fullDate(accruals[0])}에 1일, ${WorkCalendarLogic.fullDate(accruals[1])}에 또 1일(총 2일) 식이에요.")
         }
-        intro.append(" 1년 이상이 되면 이케아코리아 규정대로 1년차 연 20일부터 시작해 매 2년마다 1일씩 늘어나요(최대 25일 · 3년차 21일 · 5년차 22일 · 7년차 23일 · 9년차 24일 · 11년차 25일).")
+        intro.append(" 1년 이상이 되면 회사 규정대로 1년차 연 20일부터 시작해 매 2년마다 1일씩 늘어나요(최대 25일 · 3년차 21일 · 5년차 22일 · 7년차 23일 · 9년차 24일 · 11년차 25일).")
         intro.append(" 병가는 1년에 ${leave.sickAllowance}일 주어져요. 날짜를 눌러 구분을 연차·병가로 바꾸면 사용 내역에 바로 반영돼요.")
         val introTv = makeText(intro.toString(), 14f, WcColors.DIM, false)
         introTv.setLineSpacing(0f, 1.3f)
@@ -3007,7 +3007,7 @@ class MainActivity : AppCompatActivity() {
             root.addView(row, lpMatch())
         }
 
-        // v1.2.2: 1년차 이후 예상 부여일 (이케아코리아 공식 규정)
+        // v1.2.2: 1년차 이후 예상 부여일 (공식 연차 규정)
         if (annualGrants.isNotEmpty()) {
             root.addView(
                 makeText("1년차 이후 예상 부여일 (매 2년마다 +1일 · 최대 25일)", 16f, WcColors.TEXT, true),
@@ -3557,7 +3557,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // ── v1.2.7 달력 배경 (IKEA 워터마크 · 없음 · 내 사진 + 투명도 5~40%) ──
+    // ── v1.2.7 달력 배경 (달력 워터마크 · 없음 · 내 사진 + 투명도 5~40%) ──
 
     private fun addBackgroundSection(root: LinearLayout) {
         root.addView(makeSectionTitle("🖼 달력 배경"))
@@ -3582,12 +3582,12 @@ class MainActivity : AppCompatActivity() {
             if (chipRow.childCount > 0) lp.marginStart = dp(6)
             chipRow.addView(c, lp)
         }
-        addChip("IKEA 워터마크", mode == BackgroundSettings.MODE_IKEA) {
-            p.bgMode = BackgroundSettings.MODE_IKEA
+        addChip("달력 워터마크", mode == BackgroundSettings.MODE_PATTERN) {
+            p.bgMode = BackgroundSettings.MODE_PATTERN
             applyCalendarBackground()
             updateWidgets()
             rerenderSettings()
-            toast("달력 배경을 IKEA 워터마크로 바꿨어요.")
+            toast("달력 배경을 달력 워터마크로 바꿨어요.")
         }
         addChip("없음 (순백)", mode == BackgroundSettings.MODE_NONE) {
             p.bgMode = BackgroundSettings.MODE_NONE
@@ -3621,12 +3621,12 @@ class MainActivity : AppCompatActivity() {
             del.background = bgRounded(WcColors.WHITE, 999f, WcColors.SUN, 1f)
             del.setOnClickListener {
                 CalendarBackgrounds.deletePhoto(this)
-                prefs().bgMode = BackgroundSettings.MODE_IKEA
+                prefs().bgMode = BackgroundSettings.MODE_PATTERN
                 prefs().bgOpacity = BackgroundSettings.DEFAULT_OPACITY
                 applyCalendarBackground()
                 updateWidgets()
                 rerenderSettings()
-                toast("내 사진을 삭제하고 IKEA 워터마크로 되돌렸어요.")
+                toast("내 사진을 삭제하고 달력 워터마크로 되돌렸어요.")
             }
             row.addView(del, lpWrap())
             root.addView(row)
@@ -3802,7 +3802,7 @@ class MainActivity : AppCompatActivity() {
 
         // ⑤ 5초 뒤 테스트 알람
         root.addView(
-            makeActionButton("🔔 5초 뒤 테스트 알람", Color.WHITE, WcColors.IKEA_BLUE) {
+            makeActionButton("🔔 5초 뒤 테스트 알람", Color.WHITE, WcColors.ACCENT_BLUE) {
                 stopCommutePreview()
                 val ok = CommuteAlarmScheduler.scheduleTest(this, CommuteAlarmScheduler.TEST_DELAY_MS)
                 toast(

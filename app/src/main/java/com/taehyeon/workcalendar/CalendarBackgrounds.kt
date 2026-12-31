@@ -13,11 +13,10 @@ import android.graphics.RectF
 import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
-import androidx.core.graphics.PathParser
 import java.io.File
 
 /**
- * v1.2.7 달력 배경(워터마크 · 순백 · 내 사진)을 Canvas에 그리는 Android 도우미.
+ * v1.2.7 달력 배경(달력 워터마크 · 순백 · 내 사진)을 Canvas에 그리는 Android 도우미.
  * 앱 달력(CalendarGridView)과 홈 화면 위젯(월간 · 오늘 태스크 · 연차·병가)이 함께 사용합니다.
  *
  * - 내 사진은 갤러리(OpenDocument 이미지 MIME)에서 골라 최대 1280px로 축소·EXIF 회전 보정 후
@@ -26,9 +25,6 @@ import java.io.File
 object CalendarBackgrounds {
     private const val TAG = "CalendarBackgrounds"
     private const val JPEG_QUALITY = 88
-
-    private val ovalPath: Path by lazy { PathParser.createPathFromPathData(IkeaSign.OVAL_PATH) }
-    private val lettersPath: Path by lazy { PathParser.createPathFromPathData(IkeaSign.LETTERS_PATH) }
 
     fun photoFile(context: Context): File =
         File(context.applicationContext.filesDir, BackgroundSettings.PHOTO_FILE_NAME)
@@ -142,7 +138,7 @@ object CalendarBackgrounds {
         opacity: Int,
         photo: Bitmap?,
         paint: Paint,
-        signMaxWidth: Float? = null
+        markMaxWidth: Float? = null
     ) {
         when (BackgroundSettings.normalizeMode(mode)) {
             BackgroundSettings.MODE_NONE -> return
@@ -159,52 +155,97 @@ object CalendarBackgrounds {
                     canvas.drawBitmap(photo, src, area, paint)
                     paint.alpha = savedAlpha
                 } else {
-                    drawIkeaWatermark(canvas, area, opacity, paint, signMaxWidth)
+                    drawCalendarWatermark(canvas, area, opacity, paint, markMaxWidth)
                 }
             }
-            else -> drawIkeaWatermark(canvas, area, opacity, paint, signMaxWidth)
+            else -> drawCalendarWatermark(canvas, area, opacity, paint, markMaxWidth)
         }
     }
 
-    /** IKEA 간판 워터마크 (투명도 10% = v1.2.2 원래 모양 기준). */
-    fun drawIkeaWatermark(
+    /**
+     * v1.3.6 달력 모양 워터마크 (투명도 10% = 기준, 브랜드 표시 없는 범용 그림).
+     * 100x100 좌표계에 달력 테두리(파랑) · 상단 머리띠(노랑) · 고리 2개 · 체크(파랑)를 그립니다.
+     */
+    fun drawCalendarWatermark(
         canvas: Canvas,
         area: RectF,
         opacity: Int,
         paint: Paint,
-        signMaxWidth: Float? = null
+        markMaxWidth: Float? = null
     ) {
-        var signW = area.width() * 0.62f
-        if (signMaxWidth != null && signMaxWidth > 0f) signW = minOf(signW, signMaxWidth)
-        if (signW <= 0f || area.height() <= 0f) return
-        val scale = signW / IkeaSign.VIEW_W
-        val signH = IkeaSign.VIEW_H * scale
-        if (signH <= 0f) return
-        val left = area.centerX() - signW / 2f
-        val top = area.centerY() - signH / 2f
+        var markW = area.width() * 0.46f
+        if (markMaxWidth != null && markMaxWidth > 0f) markW = minOf(markW, markMaxWidth)
+        if (markW <= 0f || area.height() <= 0f) return
+        var scale = markW / 100f
+        val maxH = area.height() * 0.82f
+        if (100f * scale > maxH) scale = maxH / 100f
+        if (scale <= 0f) return
+        val size = 100f * scale
+        val left = area.centerX() - size / 2f
+        val top = area.centerY() - size / 2f
 
         val savedAlpha = paint.alpha
+        val savedStyle = paint.style
+        val savedStrokeWidth = paint.strokeWidth
         canvas.save()
         canvas.translate(left, top)
         canvas.scale(scale, scale)
         paint.style = Paint.Style.FILL
         paint.alpha = 255
+
+        // 달력 카드 테두리 (둥근 사각 링 — 바깥 사각에서 안쪽 사각을 even-odd로 뺍니다)
+        val ring = Path().apply {
+            fillType = Path.FillType.EVEN_ODD
+            addRoundRect(RectF(10f, 16f, 90f, 90f), 12f, 12f, Path.Direction.CW)
+            addRoundRect(RectF(15f, 21f, 85f, 85f), 8f, 8f, Path.Direction.CW)
+        }
         paint.color = Color.argb(
-            BackgroundSettings.watermarkAlpha(BackgroundSettings.BASE_ALPHA_PLATE, opacity),
+            BackgroundSettings.watermarkAlpha(BackgroundSettings.BASE_ALPHA_OVAL, opacity),
             0x00, 0x58, 0xAB
         )
-        canvas.drawRoundRect(RectF(0f, 0f, IkeaSign.VIEW_W, IkeaSign.VIEW_H), 5f, 5f, paint)
+        canvas.drawPath(ring, paint)
+
+        // 상단 머리띠 (노랑)
+        val band = Path().apply {
+            addRoundRect(
+                RectF(10f, 16f, 90f, 44f),
+                floatArrayOf(12f, 12f, 12f, 12f, 0f, 0f, 0f, 0f),
+                Path.Direction.CW
+            )
+        }
         paint.color = Color.argb(
             BackgroundSettings.watermarkAlpha(BackgroundSettings.BASE_ALPHA_OVAL, opacity),
             0xFB, 0xD9, 0x14
         )
-        canvas.drawPath(ovalPath, paint)
+        canvas.drawPath(band, paint)
+
+        // 달력 고리 2개
+        paint.color = Color.argb(
+            BackgroundSettings.watermarkAlpha(BackgroundSettings.BASE_ALPHA_OVAL, opacity),
+            0x00, 0x58, 0xAB
+        )
+        canvas.drawRoundRect(RectF(30f, 8f, 37f, 28f), 3.5f, 3.5f, paint)
+        canvas.drawRoundRect(RectF(63f, 8f, 70f, 28f), 3.5f, 3.5f, paint)
+
+        // 체크 표시 (파랑)
+        val check = Path().apply {
+            moveTo(36f, 60f)
+            lineTo(45f, 69f)
+            lineTo(65f, 49f)
+            lineTo(69f, 53f)
+            lineTo(45f, 77f)
+            lineTo(32f, 64f)
+            close()
+        }
         paint.color = Color.argb(
             BackgroundSettings.watermarkAlpha(BackgroundSettings.BASE_ALPHA_TEXT, opacity),
             0x00, 0x58, 0xA3
         )
-        canvas.drawPath(lettersPath, paint)
+        canvas.drawPath(check, paint)
+
         canvas.restore()
         paint.alpha = savedAlpha
+        paint.style = savedStyle
+        paint.strokeWidth = savedStrokeWidth
     }
 }

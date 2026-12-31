@@ -85,13 +85,15 @@ class V127FeaturesTest {
     // ── 2. 달력 배경 설정 ──
 
     @Test
-    fun backgroundMode_normalizeDefaultsToIkea() {
-        assertEquals("ikea", BackgroundSettings.normalizeMode(null))
-        assertEquals("ikea", BackgroundSettings.normalizeMode(""))
-        assertEquals("ikea", BackgroundSettings.normalizeMode("unknown"))
+    fun backgroundMode_normalizeDefaultsToPattern() {
+        assertEquals("pattern", BackgroundSettings.normalizeMode(null))
+        assertEquals("pattern", BackgroundSettings.normalizeMode(""))
+        assertEquals("pattern", BackgroundSettings.normalizeMode("unknown"))
+        assertEquals("pattern", BackgroundSettings.normalizeMode(" Pattern "))
         assertEquals("none", BackgroundSettings.normalizeMode(" NONE "))
         assertEquals("photo", BackgroundSettings.normalizeMode("Photo"))
-        assertEquals("ikea", BackgroundSettings.normalizeMode("IKEA"))
+        // v1.3.6: 예전 버전이 저장해 둔 알 수 없는 값도 새 기본값(달력 워터마크)으로 이어집니다
+        assertEquals("pattern", BackgroundSettings.normalizeMode("legacy-value"))
     }
 
     @Test
@@ -106,7 +108,7 @@ class V127FeaturesTest {
         assertEquals(40, BackgroundSettings.clampOpacity(99))
         assertEquals(27, BackgroundSettings.clampOpacity(27))
         assertEquals(15, BackgroundSettings.defaultOpacityFor("photo"))
-        assertEquals(10, BackgroundSettings.defaultOpacityFor("ikea"))
+        assertEquals(10, BackgroundSettings.defaultOpacityFor("pattern"))
         assertEquals(10, BackgroundSettings.defaultOpacityFor("none"))
     }
 

@@ -37,8 +37,6 @@
     <color name="sick_text">#BE123C</color>
     <color name="sick_solid">#E11D48</color>
 
-    <!-- v1.2.2: 이케아 공식 블루(#0058AB) 런처 아이콘 배경 -->
+    <!-- v1.2.2: 파랑(#0058AB) 런처 아이콘 배경 -->
     <color name="ic_launcher_background">#0058AB</color>
-    <color name="ikea_blue">#0058AB</color>
-    <color name="ikea_yellow">#FBD914</color>
 </resources>

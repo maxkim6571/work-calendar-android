@@ -167,16 +167,6 @@
                     android:textSize="20sp"
                     android:textStyle="bold" />
 
-                <!-- v1.2.2: 월 헤더 옆 미니 IKEA 공식 간판 배지 -->
-                <ImageView
-                    android:id="@+id/monthIkeaBadge"
-                    android:layout_width="52dp"
-                    android:layout_height="21dp"
-                    android:layout_marginStart="8dp"
-                    android:contentDescription="IKEA"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_ikea_sign" />
-
                 <TextView
                     android:id="@+id/todayJump"
                     android:layout_width="wrap_content"

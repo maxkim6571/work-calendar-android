@@ -16,7 +16,7 @@ import java.time.LocalDate
  * v1.2.7 홈 화면 위젯 「근무 달력 · 오늘 태스크」 Bitmap 렌더러.
  *
  * - 오늘 날짜(12/30 수) + 근무 구분/시간 배지(TPR근무 11:30~20:30 · OFF · 연차 …)
- * - 시간대별 내 업무 타임라인 (현재 시각에 걸린 업무는 IKEA 블루 하이라이트)
+ * - 시간대별 내 업무 타임라인 (현재 시각에 걸린 업무는 블루 하이라이트)
  * - 하단에 당일 메모 1줄 (있을 때)
  * - 글자 크기·여백은 모두 '가로 폭' 기준 → 리사이즈해도 1:1 비율 유지 (ImageView fitCenter)
  */
@@ -123,7 +123,7 @@ object TodayTaskWidgetRenderer {
                 val bottom = timelineTop + (i + 1) * rowH - gap / 2f
                 val rect = RectF(contentLeft, top, contentRight, bottom)
                 paint.style = Paint.Style.FILL
-                paint.color = if (row.current) WcColors.IKEA_BLUE else WcColors.PANEL
+                paint.color = if (row.current) WcColors.ACCENT_BLUE else WcColors.PANEL
                 canvas.drawRoundRect(rect, rowRadius, rowRadius, paint)
 
                 val fg = if (row.current) Color.WHITE else WcColors.TEXT
