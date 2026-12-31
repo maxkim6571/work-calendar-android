@@ -298,6 +298,12 @@ button { color: inherit; }
   overscroll-behavior: contain;
 }
 @media (min-width: 640px) { .modal { border-radius: 24px; padding-bottom: 20px; } }
+/* v1.3.7: 날짜 상세 좌우 스와이프 — 내용만 짧게 밀어 넣으며 교체 */
+@keyframes daySlideNext { from { opacity: .35; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes daySlidePrev { from { opacity: .35; transform: translateX(-28px); } to { opacity: 1; transform: translateX(0); } }
+#modal.day-slide-next { animation: daySlideNext .18s ease-out; }
+#modal.day-slide-prev { animation: daySlidePrev .18s ease-out; }
+@media (prefers-reduced-motion: reduce) { #modal.day-slide-next, #modal.day-slide-prev { animation: none; } }
 .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .sheet-head h3 { margin: 0; }
@@ -671,7 +677,7 @@ button { color: inherit; }
     </section>
 
     <button class="help-toggle" type="button" id="help-toggle" aria-expanded="false" aria-controls="help-text">사용 방법 보기 ▾</button>
-    <p class="help-text" id="help-text" hidden>날짜를 누르면 시간대별 업무와 같이 근무하는 동료를 보고 구분·시간·연차·연장근무를 바꿀 수 있어요. 날짜 상세의 <b>메모</b> 탭에서 당일 이슈·인수인계·특이사항을 적어 둘 수 있고, 메모가 있는 날은 달력 칸 왼쪽 아래 주황 점으로 표시돼요. 아래 <b>업로드</b> 버튼으로 daily_task 엑셀(.xlsx)이나 캘린더(.ics)·JSON을 불러오면 시간대별 업무·동료까지 달력에 채워져요. 파일은 <b>이 폰 안에서만</b> 처리되고 어디에도 전송되지 않아요. 정보 버튼(ⓘ)에서 <b>달력 배경</b>(달력 워터마크 · 없음 · 내 사진 + 투명도 5~40%)과 <b>피드백 · 개선 건의</b>를 열 수 있어요.</p>
+    <p class="help-text" id="help-text" hidden>날짜를 누르면 시간대별 업무와 같이 근무하는 동료를 보고 구분·시간·연차·연장근무를 바꿀 수 있어요. 날짜 상세 화면을 왼쪽으로 밀면 다음날, 오른쪽으로 밀면 전날로 넘어가요(보던 탭 유지). 날짜 상세의 <b>메모</b> 탭에서 당일 이슈·인수인계·특이사항을 적어 둘 수 있고, 메모가 있는 날은 달력 칸 왼쪽 아래 주황 점으로 표시돼요. 아래 <b>업로드</b> 버튼으로 daily_task 엑셀(.xlsx)이나 캘린더(.ics)·JSON을 불러오면 시간대별 업무·동료까지 달력에 채워져요. 파일은 <b>이 폰 안에서만</b> 처리되고 어디에도 전송되지 않아요. 정보 버튼(ⓘ)에서 <b>달력 배경</b>(달력 워터마크 · 없음 · 내 사진 + 투명도 5~40%)과 <b>피드백 · 개선 건의</b>를 열 수 있어요.</p>
 
     <section class="upcoming" aria-label="다가오는 근무">
       <h2>다가오는 근무</h2>
@@ -689,12 +695,12 @@ button { color: inherit; }
 
 <script>
 /* ════════════════════════════════════════════════════════════════
-   근무 달력 v1.3.6 Web (PWA) — 100% 클라이언트 사이드 · 개인정보 0%
+   근무 달력 v1.3.7 Web (PWA) — 100% 클라이언트 사이드 · 개인정보 0%
    - 모든 일정·설정은 이 기기 localStorage 에만 저장됩니다.
    - 초기 시드는 한국 법정 공휴일(HOLIDAYS)만 포함합니다.
    ════════════════════════════════════════════════════════════════ */
 
-const APP_VERSION = "v1.3.6 Web";
+const APP_VERSION = "v1.3.7 Web";
 const APP_UPDATED = "2026-12-31";
 const APP_DEVELOPER = "맥스 (Max)";
 const APP_USAGE_NOTICE = "비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)";
@@ -1666,6 +1672,76 @@ function openDateListModal(kind) {
     refreshAfterStyleChange();
     toast(`${defaultLabel} 색을 기본색으로 되돌렸어요.`);
   });
+}
+
+/* ── v1.3.7: 날짜 상세 모달 스와이프 이동 ── */
+function isDaySwipeEnabled() {
+  return typeof MODAL !== "undefined" && !!MODAL && !!MODAL.ds && !MODAL.view;
+}
+/** 날짜 상세 모달에 저장하지 않은 입력(메모 · 구분·시간 수정 · 업무 폼)이 있는지 확인합니다. */
+function isDayModalDirty() {
+  if (!MODAL || !MODAL.ds || MODAL.view) return false;
+  if (MODAL.tab === "memo" && typeof document !== "undefined") {
+    const ta = document.getElementById("memo-input");
+    if (ta) {
+      const saved = String(((getDay(MODAL.ds) || {}).memo) || "").trim();
+      if (String(ta.value || "").trim() !== saved) return true;
+    }
+  }
+  if (MODAL.tab === "edit" && MODAL.edit) {
+    const rec = getDay(MODAL.ds);
+    const f = MODAL.edit;
+    const savedKind = kindOfRec(rec) || "P2";
+    if (f.kind !== savedKind) return true;
+    if (isWorkType(KIND_LABEL[f.kind] || "")) {
+      const [s, e] = splitRange(rec && isWorkType(rec.type) ? rec.time : "");
+      const savedStart = validHM(s) ? s : "11:30";
+      const savedEnd = validHM(e) ? e : "20:30";
+      if (f.start !== savedStart || f.end !== savedEnd) return true;
+    }
+    const savedLH = rec && rec.leaveHours != null ? Number(rec.leaveHours) : null;
+    const curLH = f.leaveHours != null ? Number(f.leaveHours) : null;
+    if ((savedLH == null) !== (curLH == null)) return true;
+    if (savedLH != null && Math.abs(savedLH - curLH) > 0.001) return true;
+    if (String(f.leaveStart || "") !== String((rec && rec.leaveStart) || "")) return true;
+    if (String(f.leaveEnd || "") !== String((rec && rec.leaveEnd) || "")) return true;
+    const savedOT = rec && rec.overtimeHours != null ? Number(rec.overtimeHours) : null;
+    const curOT = f.overtimeHours != null ? Number(f.overtimeHours) : null;
+    if ((savedOT == null) !== (curOT == null)) return true;
+    if (savedOT != null && Math.abs(savedOT - curOT) > 0.001) return true;
+  }
+  if (MODAL.tab === "tasks" && MODAL.taskForm) return true;
+  return false;
+}
+/** v1.3.7: 날짜 상세 모달에서 좌우 스와이프로 전날(-1)·다음날(+1) 이동. 활성 탭 유지 · 달력 월 동기화. */
+function swipeDayModal(dir) {
+  if (!isDaySwipeEnabled()) return false;
+  if (isDayModalDirty()) {
+    toast("저장하지 않은 내용이 있어요. 저장하거나 지운 뒤 옆으로 넘겨 주세요.");
+    return false;
+  }
+  const target = shiftDayStr(MODAL.ds, dir);
+  const tab = MODAL.tab;
+  MODAL.ds = target;
+  MODAL.taskForm = null;
+  MODAL.edit = null;
+  if (tab === "edit") initEditForm(target, getDay(target));
+  if (!MODAL.tab) MODAL.tab = defaultTab(target);
+  const ym = dayMonthOf(target);
+  if (ym.y !== curYear || ym.m !== curMonth) {
+    curYear = ym.y;
+    curMonth = ym.m;
+    renderCalendar();
+  }
+  renderDayModal();
+  const m = document.getElementById("modal");
+  if (m) {
+    m.classList.remove("day-slide-next", "day-slide-prev");
+    void m.offsetWidth;
+    m.classList.add(dir > 0 ? "day-slide-next" : "day-slide-prev");
+    m.scrollTop = 0;
+  }
+  return true;
 }
 
 /* ── 날짜 상세 모달 ── */
@@ -2685,6 +2761,16 @@ function openMyNameModal() {
 /* ── 정보 · 업데이트 내역 모달 ── */
 const APP_CHANGELOG = [
   {
+    version: "1.3.7 Web", date: "2026-12-31", title: "날짜 상세 좌우 스와이프 — 전날·다음날로 넘기기",
+    items: [
+      "👈👉 날짜 상세 모달을 왼쪽으로 밀면 다음날, 오른쪽으로 밀면 전날로 넘어가요",
+      "🗂 날짜를 넘겨도 보고 있던 탭(시간대별 업무 · 같이 근무 · 구분·시간 수정 · 메모)을 그대로 유지하고 스크롤은 맨 위로 돌아가요",
+      "🎞 짧은 슬라이드·페이드로 내용만 부드럽게 바뀌고, 달 경계(12월 31일 ↔ 1월 1일)를 넘으면 뒤쪽 달력 월도 함께 넘어가요",
+      "🛡 세로 스크롤·입력란 조작과 충돌하지 않도록 가로 우선 판정을 쓰고, 저장하지 않은 메모·편집 내용이 있으면 넘기기 전에 안내해요",
+      "📱 Android 앱 v1.3.7 과 같은 기준으로 맞췄어요"
+    ]
+  },
+  {
     version: "1.3.6 Web", date: "2026-12-31", title: "브랜드 마크 · 로고 · 문구 전체 제거 (파랑·노랑 배색 유지)",
     items: [
       "🧹 헤더 간판 배지와 간판 모양 배경 워터마크를 제거했습니다 — 파랑·노랑 배색과 기능은 그대로",
@@ -3371,6 +3457,30 @@ function parseIcsPropDate(prop) {
 function addDaysStr(ds, n) { const d = parseDateStr(ds); d.setDate(d.getDate() + n); return fmtDate(d); }
 function diffDaysStr(a, b) { return Math.round((parseDateStr(b) - parseDateStr(a)) / 86400000); }
 
+/* ── v1.3.7: 날짜 상세 모달 좌우 스와이프 판정 (Android DaySwipeLogic 과 같은 기준) ── */
+const DAY_SWIPE = {
+  lockPx: 12,          // 가로/세로 의도 판정 시작 거리(px)
+  ratio: 1.5,          // |dx| > |dy| * 1.5
+  minDx: 56,           // 천천히 밀 때 최소 수평 이동거리(px ≈ 64dp)
+  flickMinDx: 24,      // 빠르게 튕길 때 최소 이동거리(px ≈ 24dp)
+  flickMinSpeed: 0.5   // 튕김 최소 속도(px/ms ≈ 600dp/s)
+};
+/** 손을 뗀 시점의 좌우 스와이프 판정: 왼쪽 → +1(다음날), 오른쪽 → -1(전날), 0 무시 */
+function resolveDaySwipe(dx, dy, dtMs) {
+  const adx = Math.abs(dx), ady = Math.abs(dy);
+  if (adx <= 0) return 0;
+  if (adx <= ady * DAY_SWIPE.ratio) return 0;
+  const farEnough = adx >= DAY_SWIPE.minDx;
+  const speed = dtMs > 0 ? adx / dtMs : 0;
+  const flick = adx >= DAY_SWIPE.flickMinDx && speed >= DAY_SWIPE.flickMinSpeed;
+  if (!farEnough && !flick) return 0;
+  return dx < 0 ? 1 : -1;
+}
+/** 다음(+1)/전날(-1) 날짜 키 — 달·해 경계는 Date 가 그대로 처리합니다. */
+function shiftDayStr(ds, dir) { return addDaysStr(ds, dir); }
+/** 날짜 키의 (연도, 월0) — 달력 표시 월 동기화 판정용 */
+function dayMonthOf(ds) { const d = parseDateStr(ds); return { y: d.getFullYear(), m: d.getMonth() }; }
+
 function parseIcs(text) {
   const rawLines = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
   const lines = [];
@@ -3941,6 +4051,47 @@ function initApp() {
     moveMonth(dx < 0 ? 1 : -1);
   }, { passive: true });
   sa.addEventListener("touchcancel", () => { swStart = null; swLock = null; }, { passive: true });
+
+  /* ── v1.3.7: 날짜 상세 모달 좌우 스와이프 (전날 · 다음날) ── */
+  let daySw = null, daySwLock = null;
+  const modalEl = document.getElementById("modal");
+  const inFormField = t => !!(t && t.closest && t.closest("input, textarea, select"));
+  modalEl.addEventListener("touchstart", e => {
+    daySw = null; daySwLock = null;
+    if (!isDaySwipeEnabled()) return;
+    if (document.getElementById("modal-bg").hidden) return;
+    if (inFormField(e.target)) return; // 입력란(메모 등) 조작은 가로채지 않음
+    const t = e.touches[0];
+    if (!t) return;
+    daySw = { x: t.clientX, y: t.clientY, t0: Date.now() };
+  }, { passive: true });
+  modalEl.addEventListener("touchmove", e => {
+    if (!daySw) return;
+    const t = e.touches[0];
+    if (!t) return;
+    const dx = t.clientX - daySw.x, dy = t.clientY - daySw.y;
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    if (daySwLock === null && (adx > DAY_SWIPE.lockPx || ady > DAY_SWIPE.lockPx)) {
+      if (adx > ady * DAY_SWIPE.ratio) daySwLock = "h";
+      else if (ady > adx) daySwLock = "v";
+    }
+    if (daySwLock === "h" && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  modalEl.addEventListener("touchend", e => {
+    if (!daySw) return;
+    const st = daySw, lock = daySwLock;
+    daySw = null; daySwLock = null;
+    if (lock === "v") return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - st.x, dy = t.clientY - st.y;
+    const dir = resolveDaySwipe(dx, dy, Date.now() - st.t0);
+    if (dir !== 0) {
+      if (e.cancelable) e.preventDefault();
+      swipeDayModal(dir);
+    }
+  }, { passive: false });
+  modalEl.addEventListener("touchcancel", () => { daySw = null; daySwLock = null; }, { passive: true });
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
