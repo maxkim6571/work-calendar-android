@@ -3555,8 +3555,7 @@ class MainActivity : AppCompatActivity() {
         )
         val masterSw = SwitchCompat(this)
         masterSw.isChecked = settings.enabled
-        masterSw.thumbTintList = ColorStateList.valueOf(WcColors.NAVY)
-        masterSw.trackTintList = ColorStateList.valueOf(WcColors.BORDER)
+        applyClearSwitchColors(masterSw)
         masterSw.setOnCheckedChangeListener { _, checked ->
             stopCommutePreview()
             if (checked) {
@@ -3697,8 +3696,7 @@ class MainActivity : AppCompatActivity() {
 
             val sw = SwitchCompat(this)
             sw.isChecked = alarm.enabled
-            sw.thumbTintList = ColorStateList.valueOf(WcColors.NAVY)
-            sw.trackTintList = ColorStateList.valueOf(WcColors.BORDER)
+            applyClearSwitchColors(sw)
             sw.setOnCheckedChangeListener { _, checked ->
                 val cur = prefs().commuteAlarmSettings()
                 val baseList = if (shiftKey == CommuteAlarmLogic.SHIFT_1130) cur.times1130 else cur.times1230
@@ -3883,7 +3881,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(silentBtn, lpMatch().apply { topMargin = dp(8) })
         root.addView(
             makeText(
-                "선택한 음악 파일은 폰 안에서만 읽어요(영구 읽기 권한). 파일이 삭제되거나 읽을 수 없으면 기본 알람음으로 자동 폴백해 알람을 놓치지 않아요.",
+                "선택한 음악 파일은 폰 안에서만 읽어요(영구 읽기 권한). 파일이 삭제되거나 읽을 수 없으면 기본 알람음 → 기본 벨소리 → 앱 내장 알람음 순서로 자동으로 대신 재생해 알람을 놓치지 않아요.",
                 11.5f, WcColors.DIM, false
             ).apply { setLineSpacing(0f, 1.3f) },
             lpMatch().apply { topMargin = dp(4) }
@@ -3899,8 +3897,7 @@ class MainActivity : AppCompatActivity() {
         )
         val vibSw = SwitchCompat(this)
         vibSw.isChecked = settings.vibrate
-        vibSw.thumbTintList = ColorStateList.valueOf(WcColors.NAVY)
-        vibSw.trackTintList = ColorStateList.valueOf(WcColors.BORDER)
+        applyClearSwitchColors(vibSw)
         vibSw.setOnCheckedChangeListener { _, checked ->
             val cur = prefs().commuteAlarmSettings().copy(vibrate = checked)
             prefs().saveCommuteAlarmSettings(cur)
@@ -3989,15 +3986,24 @@ class MainActivity : AppCompatActivity() {
         val out = player.start(settings, vibrate = false)
         if (out.source == CommuteAlarmSoundPolicy.Source.SILENT) {
             player.stop()
-            toast("소리를 재생하지 못했어요. 기본 알람음으로도 재생되지 않아요.")
+            toast("소리를 재생하지 못했어요. 알람음 설정을 확인해 주세요.")
             return
         }
         commutePreviewPlayer = player
         commutePreviewing = true
-        if (out.fallbackUsed) {
-            toast("선택한 소리를 재생하지 못해 기본 알람음으로 대신 재생했어요.")
-        }
+        // v1.2.9: 실제로 대신 재생된 소리(기본 알람음 / 기본 벨소리 / 앱 내장 알람음)를 짧게 안내합니다.
+        CommuteAlarmSoundPolicy.fallbackNotice(settings, out)?.let { toast(it) }
         rerenderSettings()
+    }
+
+    /**
+     * v1.2.9: 알람 ON/OFF 스위치가 한눈에 구분되도록 상태별 색을 지정합니다.
+     *  - 켜짐: 남색 트랙 + 흰 손잡이 / 꺼짐: 연회색 트랙 + 회청색 손잡이.
+     */
+    private fun applyClearSwitchColors(sw: SwitchCompat) {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        sw.thumbTintList = ColorStateList(states, intArrayOf(WcColors.WHITE, WcColors.DIM))
+        sw.trackTintList = ColorStateList(states, intArrayOf(WcColors.NAVY, WcColors.BORDER))
     }
 
     private fun stopCommutePreview() {

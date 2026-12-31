@@ -462,7 +462,7 @@ class CommuteAlarmLogicTest {
 
     @Test
     fun changelog_v128MentionsCommuteAlarmFeatures() {
-        val entry = AppChangelog.ENTRIES.first()
+        val entry = AppChangelog.ENTRIES.first { it.version == "1.2.8" }
         assertEquals("1.2.8", entry.version)
         assertEquals("2026-12-31", entry.date)
         val text = entry.items.joinToString("\n")

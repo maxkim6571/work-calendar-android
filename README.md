@@ -2,7 +2,7 @@
 
 회사 근무 일정을 한눈에 보고, 시간대별 업무와 같이 근무하는 동료를 확인하는 **네이티브 Kotlin + XML 안드로이드 앱**과 **홈 화면 위젯 3종**입니다.
 
-- **현재 버전**: `v1.2.8` (versionCode 12)
+- **현재 버전**: `v1.2.9` (versionCode 13)
 - **업데이트 날짜**: `2026-12-31`
 - **개발자**: 맥스 (Max)
 - **이용 범위**: **비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)** — 자세한 내용은 [`LICENSE`](LICENSE) 참고
@@ -42,10 +42,28 @@
   - 기본값(시작용): `11:30 출근` → `09:00 · 09:30 · 10:00 · 10:20` / `12:30 출근` → `09:00 · 09:30 · 10:00 · 11:00 · 11:20` · `OFF · 전일 연차 · 전일 병가`는 자동 패스(부분 연차는 출근 시작 시각과 같거나 더 이르면 생략)
   - **직접 관리**: `+ 시간 추가`(시간 선택) · 알람마다 개별 `ON/OFF` 스위치 · 삭제(`✕`) · `기본값 복원` (11:30 / 12:30 그룹 각각)
   - **끄기**: 전체 ON/OFF 스위치 · `모든 출근 알람 끄기`(예약 취소 + 울리는 알람 즉시 정지) · `다음 알람 건너뛰기`(그날 하루 건너뛰고 다음 출근일부터 자동 재개) · 울릴 때 큰 `끄기` / `5분 뒤 다시 울림` + 알림 상단 `끄기` 액션
-  - **알람음 · 음악**: 기본 알람음 · 시스템 알람음/벨소리 · 폰의 음악 파일(영구 읽기 권한) · 무음(진동만) + `▶ 미리듣기` / `■ 중지` · 재생 실패 시 기본 알람음 자동 폴백 · 진동 ON/OFF
+  - **알람음 · 음악 (v1.2.9 다단계 폴백)**: 기본 알람음 · 시스템 알람음/벨소리 · 폰의 음악 파일(영구 읽기 권한) · 무음(진동만) + `▶ 미리듣기` / `■ 중지` · 재생 실패 시 선택한 소리 → 기본 알람음(실제 URI → 설정 URI) → 기본 벨소리 → 기본 알림음 → 앱 내장 알람음 순서로 자동 대체 재생 · 진동 ON/OFF
   - `🔔 5초 뒤 테스트 알람` · 빠진 권한 안내 배너(알림 · 정확한 알람 · 전체 화면 알림 · 배터리 최적화)
 - **내 이름 설정**: 설정 → 데이터 → **내 이름**에 이름을 저장하면 엑셀에서 내 행을 찾고, 동료 목록에 `(나)`로 표시합니다. (이름은 저장소 · APK에 들어 있지 않습니다.)
 - **인앱 자동 업데이트 (v1.2.4)**: 설정 → **🔄 앱 업데이트 확인**으로 GitHub Releases의 최신 버전을 확인하고 새 버전을 내려받아 설치
+
+---
+
+## 🆕 v1.2.9 (2026-12-31) — 기본 알람음 재생 오류 수정 · 다단계 폴백 · 앱 내장 알람음
+
+- **🐞 원인**: `CommuteAlarmSoundPlayer.defaultAlarmUri()` 가 `RingtoneManager.getDefaultUri(TYPE_ALARM)` 만 사용해, 삼성 One UI 등에서 돌려주는 가상 설정 URI(`content://settings/system/alarm_alert`)를 `MediaPlayer.setDataSource()` 가 열지 못해(IOException/SecurityException) 미리듣기·실제 알람이 "소리를 재생하지 못했어요"로 실패했습니다. `getActualDefaultRingtoneUri(TYPE_ALARM)`(실제 `content://media/...` URI)을 사용하지 않았고, 다른 기본음·앱 내장음 폴백도 없었습니다.
+- **🔁 다단계 재생 파이프라인** (`CommuteAlarmSoundPolicy.kt` · `CommuteAlarmSoundPlayer.kt`)
+  1. `chosen` — 사용자가 직접 고른 알람음·음악 파일 URI (custom 모드)
+  2. `actualAlarm` — `RingtoneManager.getActualDefaultRingtoneUri(TYPE_ALARM)` (실제 오디오 URI)
+  3. `defaultAlarm` — `RingtoneManager.getDefaultUri(TYPE_ALARM)` (가상 설정 URI 포함)
+  4. `ringtone` — `getActualDefaultRingtoneUri(TYPE_RINGTONE)` (벨소리 기본음)
+  5. `notification` — `getActualDefaultRingtoneUri(TYPE_NOTIFICATION)` (알림 기본음)
+  6. `bundledRaw` — 앱 내장 알람음 `res/raw/default_commute_alarm.wav` (1.8초 차임 멜로디, 79KB, 루프)
+  - 후보 URI 는 `MediaPlayer`(`USAGE_ALARM` · `isLooping = true`) → `RingtoneManager.getRingtone()`(`USAGE_ALARM` · API 28+ `isLooping = true`) 양쪽으로 시도하고, 같은 URI 는 한 번만 시도합니다. 마지막 앱 내장음도 실패하면 `ToneGenerator` 비프음 루프로 최후까지 소리를 냅니다.
+  - 미리듣기·알람 울림 화면 안내(`fallbackNotice`)로 실제로 대신 재생된 소리(기본 벨소리 / 앱 내장 알람음)를 알려 줍니다.
+- **🎚 스위치 색 대비**: 알람 ON/OFF 스위치가 켜짐(남색 트랙 · 흰 손잡이) / 꺼짐(연회색 트랙 · 회청색 손잡이)로 확실히 구분되도록 상태별 `ColorStateList` 적용.
+- **버전 · 검증**: `versionCode 13` / `versionName "1.2.9"` / `BUILD_DATE "2026-12-31"`, `AppChangelog` 맨 위 `v1.2.9`, `ImportSource` UA `WorkCalendar/1.2.9`, JVM 단위 테스트 `CommuteAlarmSoundFallbackTest` 16건 추가 (전체 107건 통과)
+- **🚀 GitHub 자동 배포**: `main` push + Release [`v1.2.9`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.2.9) APK 업로드 (같은 고정 서명 키 → 덮어쓰기 설치)
 
 ---
 

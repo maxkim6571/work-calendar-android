@@ -227,14 +227,11 @@ class AlarmRingActivity : AppCompatActivity() {
         val outcome = player.start(settings, vibrate = settings.vibrate)
         soundPlayer = player
         val fallbackNotice = findFallbackNoticeView()
-        if (outcome.fallbackUsed && outcome.source == CommuteAlarmSoundPolicy.Source.DEFAULT) {
+        // v1.2.9: 다단계 폴백 결과(기본 알람음 / 기본 벨소리 / 앱 내장 알람음 / 진동만)를 사용자 친화적으로 안내합니다.
+        val notice = CommuteAlarmSoundPolicy.fallbackNotice(settings, outcome)
+        if (notice != null) {
             fallbackNotice?.let {
-                it.text = "선택한 알람음을 재생하지 못해 기본 알람음으로 대신 울려요."
-                it.visibility = View.VISIBLE
-            }
-        } else if (outcome.source == CommuteAlarmSoundPolicy.Source.SILENT && outcome.fallbackUsed && !CommuteAlarmSoundPolicy.isSilent(settings)) {
-            fallbackNotice?.let {
-                it.text = "알람음을 재생하지 못해 진동으로 울려요."
+                it.text = notice
                 it.visibility = View.VISIBLE
             }
         }

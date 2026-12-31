@@ -9,7 +9,7 @@ data class ChangelogEntry(
 )
 
 /**
- * 앱에 내장된 버전 · 업데이트 내역 (v1.2.8).
+ * 앱에 내장된 버전 · 업데이트 내역 (v1.2.9).
  *  - 설정 · 연동 시트의 '📋 버전 · 업데이트 내역' 섹션에서 사용합니다.
  *  - 개인정보(실명 · 연락처 · 이메일)는 넣지 않습니다. 개발자 표기는 닉네임만 사용합니다.
  */
@@ -25,6 +25,19 @@ object AppChangelog {
     val buildDate: String get() = BuildConfig.BUILD_DATE
 
     val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.2.9",
+            date = "2026-12-31",
+            title = "기본 알람음 재생 오류 수정 · 다단계 폴백 · 앱 내장 알람음",
+            items = listOf(
+                "🔧 기본 알람음 미리듣기·실제 알람 재생 오류 수정: 가상 설정 URI(content://settings/system/alarm_alert)를 MediaPlayer 가 열지 못하던 문제 → 실제 오디오 URI(getActualDefaultRingtoneUri)를 먼저 시도",
+                "🔁 다단계 폴백: 선택한 알람음·음악 → 기본 알람음(실제 URI → 설정 URI) → 기본 벨소리 → 기본 알림음 순서로 MediaPlayer·Ringtone 양쪽 재생 시도",
+                "🎵 앱 내장 알람음(res/raw/default_commute_alarm.wav) 추가 — 폰의 기본 알람음이 없거나 막혀 있어도 재생되며, 최후에는 ToneGenerator 비프음으로 울림",
+                "💬 미리듣기·알람 화면 안내 개선: 기본 알람음 대신 어떤 소리(기본 벨소리 / 앱 내장 알람음)로 재생했는지 알려 줌",
+                "🎚 알람 ON/OFF 스위치 색 대비 개선: 켜짐(남색 트랙·흰 손잡이) / 꺼짐(연회색 트랙·회청색 손잡이)",
+                "🚀 GitHub 자동 Release 배포 (v1.2.9)"
+            )
+        ),
         ChangelogEntry(
             version = "1.2.8",
             date = "2026-12-31",
