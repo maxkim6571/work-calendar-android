@@ -92,17 +92,18 @@ class AppUpdaterTest {
     fun changelog_listsCurrentThroughFirstVersion() {
         val versions = AppChangelog.ENTRIES.map { it.version }
         assertEquals(AppChangelog.currentVersion, versions.first())
-        assertEquals("1.2.7", versions.first())
+        assertEquals("1.2.8", versions.first())
         assertEquals("1.0.0", versions.last())
         assertEquals(
-            listOf("1.2.7", "1.2.6", "1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
+            listOf("1.2.8", "1.2.7", "1.2.6", "1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
             versions
         )
         for (entry in AppChangelog.ENTRIES) {
-            assertEquals("2026-12-30", entry.date)
+            val expectedDate = if (entry.version == "1.2.8") "2026-12-31" else "2026-12-30"
+            assertEquals(expectedDate, entry.date)
             assertTrue("${entry.version}: 항목이 비어 있으면 안 됩니다", entry.items.isNotEmpty())
         }
-        assertEquals("2026-12-30", AppChangelog.buildDate)
+        assertEquals("2026-12-31", AppChangelog.buildDate)
         assertEquals("맥스 (Max)", AppChangelog.DEVELOPER)
         assertTrue(AppChangelog.USAGE_NOTICE.contains("비상업적"))
     }

@@ -11,6 +11,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -43,6 +44,7 @@ import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -78,6 +80,10 @@ class MainActivity : AppCompatActivity() {
     private var helpExpanded = false
     private var feedbackCategory: String = FeedbackHelper.CATEGORY_IDEA
     private var feedbackDraft: String = ""
+    // v1.2.8: 출근 알람 미리듣기 · 권한 설정 화면을 다녀오면 설정 시트 다시 그리기
+    private var commutePreviewPlayer: CommuteAlarmSoundPlayer? = null
+    private var commutePreviewing = false
+    private var pendingCommutePermissionReturn = false
 
     private var touchDownX = 0f
     private var touchDownY = 0f
@@ -123,6 +129,24 @@ class MainActivity : AppCompatActivity() {
     private val bgPhotoPicker: ActivityResultLauncher<Array<String>> =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) onBackgroundPhotoPicked(uri)
+        }
+
+    // v1.2.8: 출근 알람 — 알림 권한(POST_NOTIFICATIONS) · 시스템 알람음 선택 · 폰 음악 파일 선택
+    private val commuteNotifPermLauncher: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            toast(if (granted) "알림 권한이 허용됐어요." else "알림 권한이 없으면 잠금화면에 알람 화면이 뜨지 않을 수 있어요.")
+            CommuteAlarmScheduler.reschedule(this)
+            rerenderSettings()
+        }
+
+    private val ringtonePickerLauncher: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) onRingtonePicked(result.data)
+        }
+
+    private val alarmMusicPicker: ActivityResultLauncher<Array<String>> =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) onAlarmMusicPicked(uri)
         }
 
     private val calendarPermissionLauncher: ActivityResultLauncher<String> =
@@ -187,6 +211,20 @@ class MainActivity : AppCompatActivity() {
             pendingInstallApk = null
             installDownloadedApk(pending)
         }
+        // v1.2.8: 앱 시작 · 복귀 시마다 다음 출근 알람 1건을 재계산 · 재예약
+        try {
+            CommuteAlarmScheduler.reschedule(this)
+        } catch (_: Exception) {
+        }
+        if (pendingCommutePermissionReturn) {
+            pendingCommutePermissionReturn = false
+            if (settingsDialogRef?.isShowing == true) rerenderSettings()
+        }
+    }
+
+    override fun onStop() {
+        stopCommutePreview()
+        super.onStop()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -750,6 +788,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateWidgets() {
         WorkCalendarWidgetProvider.updateAllWidgets(this)
+        // v1.2.8: 근무 데이터 · 설정이 바뀔 때마다 다음 출근 알람 1건을 재계산 · 재예약
+        try {
+            CommuteAlarmScheduler.reschedule(this)
+        } catch (_: Exception) {
+        }
     }
 
     // ── 바텀시트 ──
@@ -3072,6 +3115,7 @@ class MainActivity : AppCompatActivity() {
         dialog.setOnDismissListener {
             if (currentSheet === dialog) currentSheet = null
             if (settingsDialogRef === dialog) {
+                stopCommutePreview()
                 settingsDialogRef = null
                 settingsRootRef = null
             }
@@ -3148,6 +3192,9 @@ class MainActivity : AppCompatActivity() {
 
         // ── v1.2.7 달력 배경 ──
         addBackgroundSection(root)
+
+        // ── v1.2.8 인앱 자동 출근 알람 ──
+        addCommuteAlarmSection(root)
 
         // ── 구글 캘린더 연동 ──
         root.addView(makeSectionTitle("구글 캘린더 연동"))
@@ -3478,6 +3525,491 @@ class MainActivity : AppCompatActivity() {
             ).apply { setLineSpacing(0f, 1.3f) },
             lpMatch().apply { topMargin = dp(2) }
         )
+    }
+
+    // ── v1.2.8 인앱 자동 출근 알람 (여러 알람 개별 관리 · 알람음/음악 · 끄기/건너뛰기) ──
+
+    private fun addCommuteAlarmSection(root: LinearLayout) {
+        val settings = prefs().commuteAlarmSettings()
+        val nowMillis = System.currentTimeMillis()
+        root.addView(makeSectionTitle("⏰ 출근 알람"))
+        root.addView(
+            makePanelText(
+                "근무표에 맞춰 출근 전 알람을 앱이 직접 울려요. 시계 앱 알람 목록에는 쌓이지 않고, 앱 안에 다음 알람 1건만 예약해 두었다가 울리면 그다음 알람을 자동 재예약해요.\n" +
+                    "기본값은 시작용일 뿐이에요 — 시간을 직접 추가 · 수정하고, 알람마다 개별 ON/OFF · 삭제할 수 있어요.\n" +
+                    "• 11:30 출근 → 기본 09:00 · 09:30 · 10:00 · 10:20\n" +
+                    "• 12:30 출근 → 기본 09:00 · 09:30 · 10:00 · 11:00 · 11:20\n" +
+                    "• OFF · 전일 연차 · 전일 병가는 자동으로 건너뛰어요.",
+                dp(8)
+            )
+        )
+
+        // ① 전체 ON/OFF (마스터 스위치)
+        val masterRow = LinearLayout(this)
+        masterRow.orientation = LinearLayout.HORIZONTAL
+        masterRow.gravity = Gravity.CENTER_VERTICAL
+        masterRow.layoutParams = lpMatch().apply { topMargin = dp(10) }
+        masterRow.addView(
+            makeText("출근 알람 켜기 (전체)", 14.5f, WcColors.TEXT, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val masterSw = SwitchCompat(this)
+        masterSw.isChecked = settings.enabled
+        masterSw.thumbTintList = ColorStateList.valueOf(WcColors.NAVY)
+        masterSw.trackTintList = ColorStateList.valueOf(WcColors.BORDER)
+        masterSw.setOnCheckedChangeListener { _, checked ->
+            stopCommutePreview()
+            if (checked) {
+                val cur = prefs().commuteAlarmSettings().copy(enabled = true)
+                prefs().saveCommuteAlarmSettings(cur)
+                CommuteAlarmScheduler.reschedule(this)
+                toast("출근 알람을 켰어요. 근무표에 맞춰 다음 알람 1건을 예약했어요.")
+            } else {
+                CommuteAlarmScheduler.turnAllOff(this)
+                toast("모든 출근 알람을 껐어요.")
+            }
+            rerenderSettings()
+        }
+        masterRow.addView(masterSw)
+        root.addView(masterRow)
+
+        // 다음 알람 상태
+        val next = CommuteAlarmScheduler.computeNext(this)
+        val exact = CommuteAlarmScheduler.canScheduleExact(this)
+        val skipActive = CommuteAlarmLogic.isSkipActive(settings, nowMillis)
+        val skipDateText = if (skipActive) CommuteAlarmLogic.formatSkipDate(settings.skipThroughMillis) else ""
+        val statusTv = makeText(
+            CommuteAlarmLogic.nextAlarmStatusText(next, settings.enabled, exact, skipDateText),
+            13.5f,
+            if (settings.enabled && next != null) WcColors.NAVY else WcColors.DIM,
+            true
+        )
+        statusTv.setPadding(dp(12), dp(10), dp(12), dp(10))
+        statusTv.background = bgRounded(WcColors.PANEL, 14f)
+        statusTv.setLineSpacing(0f, 1.25f)
+        root.addView(statusTv, lpMatch().apply { topMargin = dp(8) })
+
+        // ② 끄기 제어: 모든 출근 알람 끄기 · 다음 알람 건너뛰기 / 건너뛰기 취소
+        val offRow = LinearLayout(this)
+        offRow.orientation = LinearLayout.HORIZONTAL
+        offRow.layoutParams = lpMatch().apply { topMargin = dp(8) }
+        val allOffBtn = makeActionButton("⏹ 모든 출근 알람 끄기", WcColors.SUN, WcColors.WHITE, WcColors.SUN) {
+            stopCommutePreview()
+            CommuteAlarmScheduler.turnAllOff(this)
+            toast("모든 출근 알람을 껐어요. 울리는 중인 알람도 바로 멈췄어요.")
+            rerenderSettings()
+        }
+        offRow.addView(allOffBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val skipBtnText = if (skipActive) "↩ 건너뛰기 취소" else "⏭ 다음 알람 건너뛰기"
+        val skipBtn = makeActionButton(skipBtnText, WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+            stopCommutePreview()
+            if (skipActive) {
+                val cur = prefs().commuteAlarmSettings().copy(skipThroughMillis = 0L)
+                prefs().saveCommuteAlarmSettings(cur)
+                CommuteAlarmScheduler.reschedule(this)
+                toast("건너뛰기를 취소했어요. 다음 알람을 다시 예약했어요.")
+            } else {
+                val n = CommuteAlarmScheduler.computeNext(this)
+                if (n == null) {
+                    toast("건너뛸 다음 출근 알람이 없어요.")
+                } else {
+                    val cur = prefs().commuteAlarmSettings()
+                    val through = CommuteAlarmLogic.skipThroughForNextAlarm(n)
+                    prefs().saveCommuteAlarmSettings(cur.copy(skipThroughMillis = through))
+                    CommuteAlarmScheduler.reschedule(this)
+                    val skippedDate = "${n.date}(${CommuteAlarmLogic.dowKR(n.date)})"
+                    toast("$skippedDate 출근 알람을 건너뛰었어요. 그다음 출근일부터 다시 울려요.")
+                }
+            }
+            rerenderSettings()
+        }
+        val skipLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        skipLp.marginStart = dp(8)
+        offRow.addView(skipBtn, skipLp)
+        root.addView(offRow)
+        root.addView(
+            makeText(
+                "• 모든 출근 알람 끄기: 예약 취소 + 울리는 중인 알람 · 진동도 즉시 정지\n" +
+                    "• 다음 알람 건너뛰기: 다음 알람이 있는 날 하루를 건너뛰고 그다음 출근일부터 자동 재개",
+                11.5f, WcColors.DIM, false
+            ).apply { setLineSpacing(0f, 1.3f) },
+            lpMatch().apply { topMargin = dp(4) }
+        )
+
+        // 권한 안내 배너 (빠진 권한만)
+        addCommutePermissionBanner(root)
+
+        // ③ 11:30 / 12:30 알람 목록 (개별 ON/OFF · 삭제 · 시간 추가)
+        addAlarmTimeGroup(root, "11:30 출근 알람 시간", CommuteAlarmLogic.SHIFT_1130, settings.times1130)
+        addAlarmTimeGroup(root, "12:30 출근 알람 시간", CommuteAlarmLogic.SHIFT_1230, settings.times1230)
+
+        root.addView(
+            makeActionButton("기본값 복원", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+                stopCommutePreview()
+                val cur = prefs().commuteAlarmSettings().copy(
+                    times1130 = CommuteAlarmLogic.DEFAULT_ALARMS_1130,
+                    times1230 = CommuteAlarmLogic.DEFAULT_ALARMS_1230
+                )
+                prefs().saveCommuteAlarmSettings(cur)
+                CommuteAlarmScheduler.reschedule(this)
+                toast("11:30 · 12:30 출근 알람 시간을 기본값으로 되돌렸어요.")
+                rerenderSettings()
+            },
+            lpMatch().apply { topMargin = dp(10) }
+        )
+
+        // ④ 알람음 · 음악 선택
+        addCommuteSoundUi(root, settings)
+
+        // ⑤ 5초 뒤 테스트 알람
+        root.addView(
+            makeActionButton("🔔 5초 뒤 테스트 알람", Color.WHITE, WcColors.IKEA_BLUE) {
+                stopCommutePreview()
+                val ok = CommuteAlarmScheduler.scheduleTest(this, CommuteAlarmScheduler.TEST_DELAY_MS)
+                toast(
+                    if (ok) "5초 뒤 테스트 알람이 울려요. 소리 · 진동 · 화면을 확인해 보세요."
+                    else "테스트 알람을 예약하지 못했어요. 정확한 알람 권한을 확인해 주세요."
+                )
+            },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+    }
+
+    /** 알람 시간 그룹(11:30 / 12:30) — 각 알람 행: 시간 · 개별 ON/OFF 스위치 · 삭제(✕) + 「+ 시간 추가」 */
+    private fun addAlarmTimeGroup(root: LinearLayout, label: String, shiftKey: String, alarms: List<CommuteAlarmTime>) {
+        root.addView(makeText(label, 13.5f, WcColors.DIM, true), lpMatch().apply { topMargin = dp(14) })
+        if (alarms.isEmpty()) {
+            root.addView(
+                makeText("알람이 없어요. 아래 「+ 시간 추가」로 원하는 시각을 더해 보세요.", 12f, WcColors.DIM, false),
+                lpMatch().apply { topMargin = dp(4) }
+            )
+        }
+        for (alarm in alarms) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dp(12), dp(4), dp(8), dp(4))
+            row.background = bgRounded(WcColors.PANEL, 12f)
+            row.layoutParams = lpMatch().apply { topMargin = dp(6) }
+            val timeTv = makeText(alarm.time, 17f, if (alarm.enabled) WcColors.TEXT else WcColors.DIM, true)
+            row.addView(timeTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            val sw = SwitchCompat(this)
+            sw.isChecked = alarm.enabled
+            sw.thumbTintList = ColorStateList.valueOf(WcColors.NAVY)
+            sw.trackTintList = ColorStateList.valueOf(WcColors.BORDER)
+            sw.setOnCheckedChangeListener { _, checked ->
+                val cur = prefs().commuteAlarmSettings()
+                val baseList = if (shiftKey == CommuteAlarmLogic.SHIFT_1130) cur.times1130 else cur.times1230
+                val updatedList = CommuteAlarmLogic.toggleAlarm(baseList, alarm.time, checked)
+                val updated = if (shiftKey == CommuteAlarmLogic.SHIFT_1130) cur.copy(times1130 = updatedList) else cur.copy(times1230 = updatedList)
+                prefs().saveCommuteAlarmSettings(updated)
+                CommuteAlarmScheduler.reschedule(this)
+                toast("${alarm.time} 알람을 ${if (checked) "켰어요" else "껐어요"}.")
+                rerenderSettings()
+            }
+            row.addView(sw)
+
+            val del = makeText("✕", 15f, WcColors.SUN, true)
+            del.gravity = Gravity.CENTER
+            del.setPadding(dp(12), dp(8), dp(12), dp(8))
+            del.setOnClickListener {
+                val cur = prefs().commuteAlarmSettings()
+                val baseList = if (shiftKey == CommuteAlarmLogic.SHIFT_1130) cur.times1130 else cur.times1230
+                val updatedList = CommuteAlarmLogic.removeAlarm(baseList, alarm.time)
+                val updated = if (shiftKey == CommuteAlarmLogic.SHIFT_1130) cur.copy(times1130 = updatedList) else cur.copy(times1230 = updatedList)
+                prefs().saveCommuteAlarmSettings(updated)
+                CommuteAlarmScheduler.reschedule(this)
+                toast("${alarm.time} 알람을 삭제했어요.")
+                rerenderSettings()
+            }
+            val delLp = lpWrap()
+            delLp.marginStart = dp(6)
+            row.addView(del, delLp)
+            root.addView(row)
+        }
+        val addBtn = makeActionButton("+ 시간 추가", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+            showAddAlarmTimeDialog(shiftKey, alarms)
+        }
+        root.addView(addBtn, lpMatch().apply { topMargin = dp(6) })
+    }
+
+    /** 「+ 시간 추가」 → TimePickerDialog 로 알람 시간을 직접 고릅니다. */
+    private fun showAddAlarmTimeDialog(shiftKey: String, alarms: List<CommuteAlarmTime>) {
+        val suggestion = CommuteAlarmLogic.suggestNextAlarmTime(alarms)
+        val sm = WorkCalendarLogic.toMin(suggestion) ?: (9 * 60)
+        TimePickerDialog(this, { _, hour, minute ->
+            val t = String.format(Locale.US, "%02d:%02d", hour, minute)
+            val cur = prefs().commuteAlarmSettings()
+            val list = if (shiftKey == CommuteAlarmLogic.SHIFT_1130) cur.times1130 else cur.times1230
+            val added = CommuteAlarmLogic.addAlarm(list, t, true)
+            if (added == null) {
+                toast("${t} 알람은 이미 있어요.")
+            } else {
+                val updated = if (shiftKey == CommuteAlarmLogic.SHIFT_1130) cur.copy(times1130 = added) else cur.copy(times1230 = added)
+                prefs().saveCommuteAlarmSettings(updated)
+                CommuteAlarmScheduler.reschedule(this)
+                toast("${t} 알람을 추가했어요.")
+                rerenderSettings()
+            }
+        }, sm / 60, sm % 60, true).show()
+    }
+
+    private fun addCommutePermissionBanner(root: LinearLayout) {
+        val missing = ArrayList<Pair<String, () -> Unit>>()
+        if (!CommuteAlarmScheduler.canPostNotifications(this)) {
+            missing.add("🔔 알림 권한이 꺼져 있어요 — 잠금화면 알람 화면과 알림을 보려면 알림을 허용해 주세요." to {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    commuteNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    openCommuteSystemSetting(CommuteAlarmScheduler.notificationSettingsIntent(this))
+                }
+            })
+        }
+        if (!CommuteAlarmScheduler.canScheduleExact(this)) {
+            missing.add("⏰ 정확한 알람 권한이 꺼져 있어요 — 정시에 울리려면 '알람 및 리마인더'를 허용해 주세요." to {
+                openCommuteSystemSetting(CommuteAlarmScheduler.exactAlarmSettingsIntent(this))
+            })
+        }
+        if (!CommuteAlarmScheduler.canUseFullScreenIntent(this)) {
+            missing.add("📱 전체 화면 알림이 꺼져 있어요 — 잠금화면에서 알람 화면이 바로 뜨도록 허용해 주세요." to {
+                openCommuteSystemSetting(CommuteAlarmScheduler.fullScreenIntentSettingsIntent(this))
+            })
+        }
+        if (!CommuteAlarmScheduler.isIgnoringBatteryOptimizations(this)) {
+            missing.add("🔋 배터리 최적화에서 제외되지 않았어요 — 알람이 늦거나 건너뛰지 않도록 '제한 없음'으로 바꿔 주세요." to {
+                openCommuteSystemSetting(CommuteAlarmScheduler.batteryOptimizationSettingsIntent(this))
+            })
+        }
+        if (missing.isEmpty()) return
+        root.addView(
+            makeText("알람이 제대로 울리려면 아래 권한 · 설정을 허용해 주세요.", 13f, WcColors.SUN, true),
+            lpMatch().apply { topMargin = dp(12) }
+        )
+        for ((msg, action) in missing) {
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            box.setPadding(dp(12), dp(10), dp(12), dp(10))
+            box.background = bgRounded(WcColors.WHITE, 14f, WcColors.SUN, 1f)
+            box.layoutParams = lpMatch().apply { topMargin = dp(6) }
+            box.addView(makeText(msg, 12.5f, WcColors.TEXT, true).apply { setLineSpacing(0f, 1.25f) })
+            box.addView(
+                makeActionButton("설정 열기", Color.WHITE, WcColors.NAVY) { action() },
+                lpMatch().apply { topMargin = dp(8) }
+            )
+            root.addView(box)
+        }
+    }
+
+    private fun openCommuteSystemSetting(intent: Intent?) {
+        if (intent == null) return
+        pendingCommutePermissionReturn = true
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                toast("설정 화면을 열 수 없어요.")
+            }
+        }
+    }
+
+    private fun addCommuteSoundUi(root: LinearLayout, settings: CommuteAlarmSettings) {
+        root.addView(makeText("🔔 알람음 · 음악", 13.5f, WcColors.DIM, true), lpMatch().apply { topMargin = dp(16) })
+        val soundPanel = makeText("현재 알람음: ${CommuteAlarmSoundPolicy.displayTitle(settings)}", 13.5f, WcColors.TEXT, true)
+        soundPanel.setPadding(dp(12), dp(10), dp(12), dp(10))
+        soundPanel.background = bgRounded(WcColors.PANEL, 14f)
+        soundPanel.layoutParams = lpMatch().apply { topMargin = dp(6) }
+        root.addView(soundPanel)
+
+        val previewRow = LinearLayout(this)
+        previewRow.orientation = LinearLayout.HORIZONTAL
+        previewRow.layoutParams = lpMatch().apply { topMargin = dp(8) }
+        previewRow.addView(
+            makeActionButton(if (commutePreviewing) "■ 미리듣기 중지" else "▶ 미리듣기", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+                toggleCommutePreview()
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val restoreSound = makeActionButton("기본 알람음으로 복원", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+            stopCommutePreview()
+            val cur = prefs().commuteAlarmSettings()
+            val updated = CommuteAlarmSoundPolicy.withSound(cur, CommuteAlarmSoundPolicy.MODE_DEFAULT, "", CommuteAlarmSoundPolicy.DEFAULT_TITLE)
+            prefs().saveCommuteAlarmSettings(updated)
+            toast("알람음을 기본 알람음으로 되돌렸어요.")
+            rerenderSettings()
+        }
+        val rsLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        rsLp.marginStart = dp(8)
+        previewRow.addView(restoreSound, rsLp)
+        root.addView(previewRow)
+
+        val pickRow = LinearLayout(this)
+        pickRow.orientation = LinearLayout.HORIZONTAL
+        pickRow.layoutParams = lpMatch().apply { topMargin = dp(8) }
+        pickRow.addView(
+            makeActionButton("🎵 시스템 알람음·벨소리", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) { launchRingtonePicker() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val musicBtn = makeActionButton("📁 폰의 음악 파일", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+            stopCommutePreview()
+            try {
+                alarmMusicPicker.launch(arrayOf("audio/*"))
+            } catch (e: Exception) {
+                toast("음악 파일 선택 화면을 열 수 없어요.")
+            }
+        }
+        val mLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        mLp.marginStart = dp(8)
+        pickRow.addView(musicBtn, mLp)
+        root.addView(pickRow)
+
+        val silentActive = CommuteAlarmSoundPolicy.effectiveMode(settings) == CommuteAlarmSoundPolicy.MODE_SILENT
+        val silentBtn = makeActionButton(
+            if (silentActive) "🔇 무음 (진동만) ✓" else "🔇 무음 (진동만)",
+            if (silentActive) Color.WHITE else WcColors.NAVY,
+            if (silentActive) WcColors.NAVY else WcColors.WHITE,
+            WcColors.NAVY
+        ) {
+            stopCommutePreview()
+            val cur = prefs().commuteAlarmSettings()
+            val updated = CommuteAlarmSoundPolicy.withSound(cur, CommuteAlarmSoundPolicy.MODE_SILENT, "", CommuteAlarmSoundPolicy.SILENT_TITLE)
+            prefs().saveCommuteAlarmSettings(updated)
+            toast("알람음을 무음(진동만)으로 설정했어요.")
+            rerenderSettings()
+        }
+        root.addView(silentBtn, lpMatch().apply { topMargin = dp(8) })
+        root.addView(
+            makeText(
+                "선택한 음악 파일은 폰 안에서만 읽어요(영구 읽기 권한). 파일이 삭제되거나 읽을 수 없으면 기본 알람음으로 자동 폴백해 알람을 놓치지 않아요.",
+                11.5f, WcColors.DIM, false
+            ).apply { setLineSpacing(0f, 1.3f) },
+            lpMatch().apply { topMargin = dp(4) }
+        )
+
+        val vibRow = LinearLayout(this)
+        vibRow.orientation = LinearLayout.HORIZONTAL
+        vibRow.gravity = Gravity.CENTER_VERTICAL
+        vibRow.layoutParams = lpMatch().apply { topMargin = dp(10) }
+        vibRow.addView(
+            makeText("진동도 함께 울리기", 14f, WcColors.TEXT, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val vibSw = SwitchCompat(this)
+        vibSw.isChecked = settings.vibrate
+        vibSw.thumbTintList = ColorStateList.valueOf(WcColors.NAVY)
+        vibSw.trackTintList = ColorStateList.valueOf(WcColors.BORDER)
+        vibSw.setOnCheckedChangeListener { _, checked ->
+            val cur = prefs().commuteAlarmSettings().copy(vibrate = checked)
+            prefs().saveCommuteAlarmSettings(cur)
+            toast(if (checked) "알람 진동을 켰어요." else "알람 진동을 껐어요.")
+        }
+        vibRow.addView(vibSw)
+        root.addView(vibRow)
+    }
+
+    private fun launchRingtonePicker() {
+        stopCommutePreview()
+        try {
+            val cur = prefs().commuteAlarmSettings()
+            val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            val existing = if (cur.soundMode == CommuteAlarmSoundPolicy.MODE_CUSTOM && cur.soundUri.isNotBlank()) Uri.parse(cur.soundUri) else defaultUri
+            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "출근 알람음 선택")
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultUri)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
+            }
+            ringtonePickerLauncher.launch(intent)
+        } catch (e: Exception) {
+            toast("알람음 선택 화면을 열 수 없어요. 폰의 음악 파일 선택을 이용해 주세요.")
+        }
+    }
+
+    private fun onRingtonePicked(data: Intent?) {
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+        val defaultUri = try {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        } catch (e: Exception) {
+            null
+        }
+        val cur = prefs().commuteAlarmSettings()
+        val updated = if (uri == null || uri == defaultUri) {
+            CommuteAlarmSoundPolicy.withSound(cur, CommuteAlarmSoundPolicy.MODE_DEFAULT, "", CommuteAlarmSoundPolicy.DEFAULT_TITLE)
+        } else {
+            val title = try {
+                RingtoneManager.getRingtone(this, uri)?.getTitle(this)
+            } catch (e: Exception) {
+                null
+            } ?: CommuteAlarmSoundPolicy.titleFromUri(uri.toString())
+            CommuteAlarmSoundPolicy.withSound(cur, CommuteAlarmSoundPolicy.MODE_CUSTOM, uri.toString(), title)
+        }
+        prefs().saveCommuteAlarmSettings(updated)
+        stopCommutePreview()
+        toast("알람음을 '${CommuteAlarmSoundPolicy.displayTitle(prefs().commuteAlarmSettings())}'(으)로 설정했어요.")
+        rerenderSettings()
+    }
+
+    private fun onAlarmMusicPicked(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: Exception) {
+            // 문서 제공자가 영구 권한을 주지 않아도 이번 세션 재생은 시도합니다.
+        }
+        val name = displayNameOf(uri) ?: CommuteAlarmSoundPolicy.titleFromUri(uri.toString())
+        val cur = prefs().commuteAlarmSettings()
+        val updated = CommuteAlarmSoundPolicy.withSound(cur, CommuteAlarmSoundPolicy.MODE_CUSTOM, uri.toString(), name)
+        prefs().saveCommuteAlarmSettings(updated)
+        stopCommutePreview()
+        toast("알람음으로 '${CommuteAlarmSoundPolicy.displayTitle(prefs().commuteAlarmSettings())}'을(를) 선택했어요.")
+        rerenderSettings()
+    }
+
+    private fun toggleCommutePreview() {
+        if (commutePreviewing) {
+            stopCommutePreview()
+            rerenderSettings()
+            return
+        }
+        val settings = prefs().commuteAlarmSettings()
+        if (CommuteAlarmSoundPolicy.isSilent(settings)) {
+            toast("무음(진동만) 모드라 미리 들을 소리가 없어요.")
+            return
+        }
+        val player = CommuteAlarmSoundPlayer(this)
+        val out = player.start(settings, vibrate = false)
+        if (out.source == CommuteAlarmSoundPolicy.Source.SILENT) {
+            player.stop()
+            toast("소리를 재생하지 못했어요. 기본 알람음으로도 재생되지 않아요.")
+            return
+        }
+        commutePreviewPlayer = player
+        commutePreviewing = true
+        if (out.fallbackUsed) {
+            toast("선택한 소리를 재생하지 못해 기본 알람음으로 대신 재생했어요.")
+        }
+        rerenderSettings()
+    }
+
+    private fun stopCommutePreview() {
+        val player = commutePreviewPlayer
+        commutePreviewPlayer = null
+        commutePreviewing = false
+        if (player != null) {
+            try {
+                player.stop()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun rerenderSettings() {

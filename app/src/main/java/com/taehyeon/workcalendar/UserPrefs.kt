@@ -108,6 +108,144 @@ class UserPrefs private constructor(context: Context) {
         e.apply()
     }
 
+    // ── v1.2.8 인앱 자동 출근 알람 ──
+    /** 출근 알람 ON/OFF (기본 OFF — 켜기 전까지는 알람이 울리지 않습니다). */
+    var commuteAlarmEnabled: Boolean
+        get() = prefs.getBoolean(KEY_COMMUTE_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_COMMUTE_ENABLED, value).apply()
+        }
+
+    /** 11:30 출근 알람 목록 (각 알람마다 개별 ON/OFF). 저장 시 "HH:mm=1/0" 형식으로 정규화합니다. */
+    var commuteAlarms1130: List<CommuteAlarmTime>
+        get() = CommuteAlarmLogic.parseAlarms(
+            prefs.getString(KEY_COMMUTE_TIMES_1130, CommuteAlarmLogic.DEFAULT_TIMES_1130_TEXT)
+        )
+        set(value) {
+            prefs.edit().putString(KEY_COMMUTE_TIMES_1130, CommuteAlarmLogic.encodeAlarms(value)).apply()
+        }
+
+    /** 12:30 출근 알람 목록 (각 알람마다 개별 ON/OFF). */
+    var commuteAlarms1230: List<CommuteAlarmTime>
+        get() = CommuteAlarmLogic.parseAlarms(
+            prefs.getString(KEY_COMMUTE_TIMES_1230, CommuteAlarmLogic.DEFAULT_TIMES_1230_TEXT)
+        )
+        set(value) {
+            prefs.edit().putString(KEY_COMMUTE_TIMES_1230, CommuteAlarmLogic.encodeAlarms(value)).apply()
+        }
+
+    /** 다음 알람 건너뛰기 기준 시각(epoch millis). 이 시각 이하의 알람을 건너뜁니다. 0이면 없음. */
+    var commuteAlarmSkipThroughMillis: Long
+        get() = prefs.getLong(KEY_COMMUTE_SKIP_THROUGH, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_COMMUTE_SKIP_THROUGH, value).apply()
+        }
+
+    /** 선택한 알람음 모드: default / custom / silent */
+    var commuteAlarmSoundMode: String
+        get() = CommuteAlarmSoundPolicy.normalizeMode(prefs.getString(KEY_COMMUTE_SOUND_MODE, CommuteAlarmSoundPolicy.MODE_DEFAULT))
+        set(value) {
+            prefs.edit().putString(KEY_COMMUTE_SOUND_MODE, CommuteAlarmSoundPolicy.normalizeMode(value)).apply()
+        }
+
+    var commuteAlarmSoundUri: String
+        get() = prefs.getString(KEY_COMMUTE_SOUND_URI, "")?.trim().orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_COMMUTE_SOUND_URI, value.trim()).apply()
+        }
+
+    var commuteAlarmSoundTitle: String
+        get() = prefs.getString(KEY_COMMUTE_SOUND_TITLE, CommuteAlarmSoundPolicy.DEFAULT_TITLE)?.trim().orEmpty()
+            .ifEmpty { CommuteAlarmSoundPolicy.DEFAULT_TITLE }
+        set(value) {
+            prefs.edit().putString(KEY_COMMUTE_SOUND_TITLE, value.trim()).apply()
+        }
+
+    /** 진동 ON/OFF (기본 ON). */
+    var commuteAlarmVibrate: Boolean
+        get() = prefs.getBoolean(KEY_COMMUTE_VIBRATE, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_COMMUTE_VIBRATE, value).apply()
+        }
+
+    /** 마지막으로 예약한 다음 알람 상태 (설정 화면 · 디버그 확인용). */
+    var commuteNextAtMillis: Long
+        get() = prefs.getLong(KEY_COMMUTE_NEXT_AT, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_COMMUTE_NEXT_AT, value).apply()
+        }
+
+    var commuteNextDate: String
+        get() = prefs.getString(KEY_COMMUTE_NEXT_DATE, "")?.orEmpty().orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_COMMUTE_NEXT_DATE, value).apply()
+        }
+
+    var commuteNextTime: String
+        get() = prefs.getString(KEY_COMMUTE_NEXT_TIME, "")?.orEmpty().orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_COMMUTE_NEXT_TIME, value).apply()
+        }
+
+    var commuteNextLabel: String
+        get() = prefs.getString(KEY_COMMUTE_NEXT_LABEL, "")?.orEmpty().orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_COMMUTE_NEXT_LABEL, value).apply()
+        }
+
+    var commuteNextExact: Boolean
+        get() = prefs.getBoolean(KEY_COMMUTE_NEXT_EXACT, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_COMMUTE_NEXT_EXACT, value).apply()
+        }
+
+    /** 저장된 출근 알람 설정을 정리된 [CommuteAlarmSettings]로 읽어 옵니다. */
+    fun commuteAlarmSettings(): CommuteAlarmSettings {
+        val base = CommuteAlarmSettings(
+            enabled = commuteAlarmEnabled,
+            times1130 = commuteAlarms1130,
+            times1230 = commuteAlarms1230,
+            soundMode = commuteAlarmSoundMode,
+            soundUri = commuteAlarmSoundUri,
+            soundTitle = commuteAlarmSoundTitle,
+            vibrate = commuteAlarmVibrate,
+            skipThroughMillis = commuteAlarmSkipThroughMillis
+        )
+        return CommuteAlarmSoundPolicy.withSound(base, base.soundMode, base.soundUri, base.soundTitle)
+    }
+
+    /** 출근 알람 설정을 저장합니다. 알람음 URI · 제목도 함께 저장됩니다. */
+    fun saveCommuteAlarmSettings(settings: CommuteAlarmSettings) {
+        val clean = CommuteAlarmSoundPolicy.withSound(settings, settings.soundMode, settings.soundUri, settings.soundTitle)
+        prefs.edit()
+            .putBoolean(KEY_COMMUTE_ENABLED, clean.enabled)
+            .putString(KEY_COMMUTE_TIMES_1130, CommuteAlarmLogic.encodeAlarms(clean.times1130))
+            .putString(KEY_COMMUTE_TIMES_1230, CommuteAlarmLogic.encodeAlarms(clean.times1230))
+            .putString(KEY_COMMUTE_SOUND_MODE, clean.soundMode)
+            .putString(KEY_COMMUTE_SOUND_URI, clean.soundUri)
+            .putString(KEY_COMMUTE_SOUND_TITLE, clean.soundTitle)
+            .putBoolean(KEY_COMMUTE_VIBRATE, clean.vibrate)
+            .putLong(KEY_COMMUTE_SKIP_THROUGH, clean.skipThroughMillis)
+            .apply()
+    }
+
+    /** 마지막으로 예약한 다음 알람 상태를 저장합니다. null 이면 예약 없음으로 지웁니다. */
+    fun saveCommuteNextAlarm(next: NextCommuteAlarm?, exact: Boolean) {
+        val e = prefs.edit().putBoolean(KEY_COMMUTE_NEXT_EXACT, exact)
+        if (next == null) {
+            e.putLong(KEY_COMMUTE_NEXT_AT, 0L)
+                .putString(KEY_COMMUTE_NEXT_DATE, "")
+                .putString(KEY_COMMUTE_NEXT_TIME, "")
+                .putString(KEY_COMMUTE_NEXT_LABEL, "")
+        } else {
+            e.putLong(KEY_COMMUTE_NEXT_AT, next.triggerAtMillis)
+                .putString(KEY_COMMUTE_NEXT_DATE, next.date.toString())
+                .putString(KEY_COMMUTE_NEXT_TIME, next.time)
+                .putString(KEY_COMMUTE_NEXT_LABEL, next.label)
+        }
+        e.apply()
+    }
+
     fun calendarSyncStatusText(): String {
         val stamp = lastCalendarSync
         val note = lastCalendarSyncNote
@@ -130,6 +268,20 @@ class UserPrefs private constructor(context: Context) {
         private const val KEY_BG_OPACITY = "bgOpacity"
         private const val KEY_CUSTOM_COLOR_PREFIX = "customColor_"
         private const val KEY_CUSTOM_LABEL_PREFIX = "customLabel_"
+        // v1.2.8 출근 알람 설정
+        private const val KEY_COMMUTE_ENABLED = "commuteAlarmEnabled"
+        private const val KEY_COMMUTE_TIMES_1130 = "commuteAlarmTimes1130"
+        private const val KEY_COMMUTE_TIMES_1230 = "commuteAlarmTimes1230"
+        private const val KEY_COMMUTE_SOUND_MODE = "commuteAlarmSoundMode"
+        private const val KEY_COMMUTE_SOUND_URI = "commuteAlarmSoundUri"
+        private const val KEY_COMMUTE_SOUND_TITLE = "commuteAlarmSoundTitle"
+        private const val KEY_COMMUTE_VIBRATE = "commuteAlarmVibrate"
+        private const val KEY_COMMUTE_NEXT_AT = "commuteNextAtMillis"
+        private const val KEY_COMMUTE_NEXT_DATE = "commuteNextDate"
+        private const val KEY_COMMUTE_NEXT_TIME = "commuteNextTime"
+        private const val KEY_COMMUTE_NEXT_LABEL = "commuteNextLabel"
+        private const val KEY_COMMUTE_NEXT_EXACT = "commuteNextExact"
+        private const val KEY_COMMUTE_SKIP_THROUGH = "commuteAlarmSkipThroughMillis"
         const val MAX_LABEL_LENGTH = 12
 
         @Volatile

@@ -296,7 +296,7 @@ class V127FeaturesTest {
 
     @Test
     fun changelog_v127MentionsAllFourFeaturesAndFeedback() {
-        val entry = AppChangelog.ENTRIES.first()
+        val entry = AppChangelog.ENTRIES.first { it.version == "1.2.7" }
         assertEquals("1.2.7", entry.version)
         val text = entry.items.joinToString("\n")
         assertTrue(text.contains("사용 방법"))
