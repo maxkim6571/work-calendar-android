@@ -36,10 +36,17 @@ class AlarmRingActivity : AppCompatActivity() {
         const val EXTRA_TEST = "extra_test"
         const val EXTRA_SNOOZE = "extra_snooze"
         const val EXTRA_SHIFT_LABEL = "extra_shift_label"
+        /** v1.3.8: 별도 알람(반복 · 1회성) 울림인지 */
+        const val EXTRA_CUSTOM = "extra_custom"
+        /** v1.3.8: 별도 알람의 날짜 · 요일 요약 (예: "매일 · 반복") */
+        const val EXTRA_CUSTOM_SUMMARY = "extra_custom_summary"
     }
 
     private var soundPlayer: CommuteAlarmSoundPlayer? = null
     private var handled = false
+    private var alarmIsCustom = false
+    private var alarmLabel = ""
+    private var alarmSummary = ""
     private var clockTv: TextView? = null
     private val clockHandler = Handler(Looper.getMainLooper())
     private val clockTicker = object : Runnable {
@@ -65,7 +72,10 @@ class AlarmRingActivity : AppCompatActivity() {
         val isTest = intent.getBooleanExtra(EXTRA_TEST, false)
         val isSnooze = intent.getBooleanExtra(EXTRA_SNOOZE, false)
         val label = intent.getStringExtra(EXTRA_SHIFT_LABEL).orEmpty()
-        buildUi(isTest, isSnooze, label)
+        alarmIsCustom = intent.getBooleanExtra(EXTRA_CUSTOM, false)
+        alarmLabel = label
+        alarmSummary = intent.getStringExtra(EXTRA_CUSTOM_SUMMARY).orEmpty()
+        buildUi(isTest, isSnooze, label, alarmIsCustom, alarmSummary)
         startAlarmSound()
         clockHandler.post(clockTicker)
     }
@@ -73,6 +83,17 @@ class AlarmRingActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // 같은 시각에 알람이 여러 개 울린 경우(출근 알람 + 별도 알람, 별도 알람 2건 등) 화면의 제목 · 라벨을 최신 알람으로 바꿔 보여 줍니다.
+        if (!handled) {
+            val isTest = intent.getBooleanExtra(EXTRA_TEST, false)
+            val isSnooze = intent.getBooleanExtra(EXTRA_SNOOZE, false)
+            val label = intent.getStringExtra(EXTRA_SHIFT_LABEL).orEmpty()
+            alarmIsCustom = intent.getBooleanExtra(EXTRA_CUSTOM, false)
+            alarmLabel = label
+            alarmSummary = intent.getStringExtra(EXTRA_CUSTOM_SUMMARY).orEmpty()
+            buildUi(isTest, isSnooze, label, alarmIsCustom, alarmSummary)
+            if (soundPlayer == null) startAlarmSound()
+        }
     }
 
     override fun onStart() {
@@ -140,7 +161,7 @@ class AlarmRingActivity : AppCompatActivity() {
         return t
     }
 
-    private fun buildUi(isTest: Boolean, isSnooze: Boolean, label: String) {
+    private fun buildUi(isTest: Boolean, isSnooze: Boolean, label: String, isCustom: Boolean = false, summary: String = "") {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.CENTER_HORIZONTAL
@@ -150,6 +171,8 @@ class AlarmRingActivity : AppCompatActivity() {
 
         val topTitle = when {
             isTest -> "🔔 테스트 출근 알람"
+            isCustom && isSnooze -> "⏰ 별도 알람 · 다시 울림"
+            isCustom -> "⏰ 별도 알람"
             isSnooze -> "⏰ 출근 알람 · 다시 울림"
             else -> "⏰ 출근 알람"
         }
@@ -165,22 +188,32 @@ class AlarmRingActivity : AppCompatActivity() {
             match().apply { topMargin = dp(6) }
         )
 
-        val mainLabel = label.ifBlank { if (isSnooze) "5분 뒤 다시 울림" else "출근 준비 시간이에요" }
+        val mainLabel = when {
+            label.isNotBlank() -> label
+            isCustom && isSnooze -> "5분 뒤 다시 울림"
+            isCustom -> CustomAlarmLogic.DEFAULT_LABEL
+            isSnooze -> "5분 뒤 다시 울림"
+            else -> "출근 준비 시간이에요"
+        }
         root.addView(
             text(mainLabel, 24f, Color.WHITE, true),
             match().apply { topMargin = dp(22) }
         )
 
-        // 오늘 근무 안내 (예: 오늘 TPR근무 11:30~20:30)
-        val todayShift = try {
-            val day = WorkDataRepository.getInstance(this).getDay(today.toString())
-            CommuteAlarmLogic.todayShiftText(day)
-        } catch (e: Exception) {
-            ""
+        // 별도 알람이면 날짜 · 요일 요약을, 출근 알람이면 오늘 근무 안내(예: 오늘 TPR근무 11:30~20:30)를 보여 줍니다.
+        val subLine = if (isCustom) {
+            summary
+        } else {
+            try {
+                val day = WorkDataRepository.getInstance(this).getDay(today.toString())
+                CommuteAlarmLogic.todayShiftText(day)
+            } catch (e: Exception) {
+                ""
+            }
         }
-        if (todayShift.isNotBlank()) {
+        if (subLine.isNotBlank()) {
             root.addView(
-                text(todayShift, 16f, WcColors.ACCENT_YELLOW, true),
+                text(subLine, 16f, WcColors.ACCENT_YELLOW, true),
                 match().apply { topMargin = dp(10) }
             )
         }
@@ -211,7 +244,11 @@ class AlarmRingActivity : AppCompatActivity() {
         )
 
         root.addView(
-            text("끄기를 누르면 소리 · 진동을 멈추고 다음 출근 알람을 자동으로 다시 예약해요.", 11.5f, 0xFF9FB3CC.toInt(), false),
+            text(
+                if (isCustom) "끄기를 누르면 소리 · 진동을 멈춰요."
+                else "끄기를 누르면 소리 · 진동을 멈추고 다음 출근 알람을 자동으로 다시 예약해요.",
+                11.5f, 0xFF9FB3CC.toInt(), false
+            ),
             match().apply { topMargin = dp(14) }
         )
 
@@ -252,9 +289,14 @@ class AlarmRingActivity : AppCompatActivity() {
         CommuteAlarmNotifier.cancel(this)
         try {
             if (snooze) {
-                CommuteAlarmScheduler.scheduleSnooze(this)
-            } else {
-                // 끄기 → 다음 출근 알람 1건을 즉시 다시 예약
+                CommuteAlarmScheduler.scheduleSnooze(
+                    this,
+                    label = alarmLabel.ifBlank { if (alarmIsCustom) CustomAlarmLogic.DEFAULT_LABEL else "5분 뒤 다시 울림" },
+                    custom = alarmIsCustom,
+                    summary = alarmSummary
+                )
+            } else if (!alarmIsCustom) {
+                // 끄기 → 다음 출근 알람 1건을 즉시 다시 예약 (별도 알람은 울리는 순간 이미 처리됨)
                 CommuteAlarmScheduler.reschedule(this)
             }
         } catch (_: Exception) {

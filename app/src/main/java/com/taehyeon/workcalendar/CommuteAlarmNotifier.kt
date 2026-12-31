@@ -24,13 +24,13 @@ object CommuteAlarmNotifier {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        // 이미 있는 채널도 이름 · 설명을 최신 문구로 맞춥니다(사용자가 바꾼 소리 · 알림 설정은 그대로 유지).
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "출근 알람",
+            "알람 (출근 · 별도)",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "근무표에 맞춰 울리는 인앱 출근 알람"
+            description = "근무표 출근 알람과 별도 알람(반복 · 1회성)"
             setSound(null, null) // 소리는 AlarmRingActivity 에서 직접 재생
             enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -39,15 +39,24 @@ object CommuteAlarmNotifier {
         nm.createNotificationChannel(channel)
     }
 
-    fun show(context: Context, ringIntent: Intent, isTest: Boolean, isSnooze: Boolean, label: String) {
+    fun show(
+        context: Context,
+        ringIntent: Intent,
+        isTest: Boolean,
+        isSnooze: Boolean,
+        label: String,
+        isCustom: Boolean = false
+    ) {
         val app = context.applicationContext
         ensureChannel(app)
         val title = when {
             isTest -> "🔔 테스트 출근 알람"
+            isCustom && isSnooze -> "⏰ 별도 알람 · 5분 뒤 다시 울림"
+            isCustom -> "⏰ 별도 알람"
             isSnooze -> "⏰ 출근 알람 · 5분 뒤 다시 울림"
             else -> "⏰ 출근 알람"
         }
-        val text = label.ifBlank { "출근 준비 시간이에요" }
+        val text = label.ifBlank { if (isCustom) CustomAlarmLogic.DEFAULT_LABEL else "출근 준비 시간이에요" }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pi = PendingIntent.getActivity(app, REQ_FULLSCREEN, ringIntent, flags)
         // 알림 상단의 「끄기」 액션: 소리 · 진동 즉시 정지 + 다음 알람 재예약

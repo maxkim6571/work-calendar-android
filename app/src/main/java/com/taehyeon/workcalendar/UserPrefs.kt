@@ -199,6 +199,23 @@ class UserPrefs private constructor(context: Context) {
             prefs.edit().putBoolean(KEY_COMMUTE_NEXT_EXACT, value).apply()
         }
 
+    // ── v1.3.8 별도 알람(반복 · 1회성) — 기본값은 빈 목록(자동으로 울리는 별도 알람 없음) ──
+
+    /** 별도 알람 목록. 저장은 JSON 문자열, 읽을 때 형식이 깨져 있어도 예외 없이 유효 항목만 돌려줍니다. */
+    var customAlarms: List<CustomAlarm>
+        get() = CustomAlarmLogic.parseJson(prefs.getString(KEY_CUSTOM_ALARMS, ""))
+        set(value) {
+            prefs.edit().putString(KEY_CUSTOM_ALARMS, CustomAlarmLogic.encodeJson(value)).apply()
+        }
+
+    /** 현재 알람 매니저에 예약해 둔 별도 알람 id 목록 (취소 · 재예약용). */
+    var customAlarmScheduledIds: Set<Int>
+        get() = prefs.getString(KEY_CUSTOM_SCHEDULED_IDS, "")
+            .orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+        set(value) {
+            prefs.edit().putString(KEY_CUSTOM_SCHEDULED_IDS, value.sorted().joinToString(",")).apply()
+        }
+
     /** 저장된 출근 알람 설정을 정리된 [CommuteAlarmSettings]로 읽어 옵니다. */
     fun commuteAlarmSettings(): CommuteAlarmSettings {
         val base = CommuteAlarmSettings(
@@ -282,6 +299,9 @@ class UserPrefs private constructor(context: Context) {
         private const val KEY_COMMUTE_NEXT_LABEL = "commuteNextLabel"
         private const val KEY_COMMUTE_NEXT_EXACT = "commuteNextExact"
         private const val KEY_COMMUTE_SKIP_THROUGH = "commuteAlarmSkipThroughMillis"
+        // v1.3.8 별도 알람
+        private const val KEY_CUSTOM_ALARMS = "customAlarmsJson"
+        private const val KEY_CUSTOM_SCHEDULED_IDS = "customAlarmScheduledIds"
         const val MAX_LABEL_LENGTH = 12
 
         @Volatile

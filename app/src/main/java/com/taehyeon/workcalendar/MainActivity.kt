@@ -145,7 +145,7 @@ class MainActivity : AppCompatActivity() {
     private val commuteNotifPermLauncher: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             toast(if (granted) "알림 권한이 허용됐어요." else "알림 권한이 없으면 잠금화면에 알람 화면이 뜨지 않을 수 있어요.")
-            CommuteAlarmScheduler.reschedule(this)
+            CommuteAlarmScheduler.rescheduleAll(this)
             rerenderSettings()
         }
 
@@ -386,8 +386,9 @@ class MainActivity : AppCompatActivity() {
             installDownloadedApk(pending)
         }
         // v1.2.8: 앱 시작 · 복귀 시마다 다음 출근 알람 1건을 재계산 · 재예약
+        // v1.3.8: 별도 알람(반복 · 1회성)도 함께 다시 예약
         try {
-            CommuteAlarmScheduler.reschedule(this)
+            CommuteAlarmScheduler.rescheduleAll(this)
         } catch (_: Exception) {
         }
         if (pendingCommutePermissionReturn) {
@@ -942,8 +943,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateWidgets() {
         WorkCalendarWidgetProvider.updateAllWidgets(this)
         // v1.2.8: 근무 데이터 · 설정이 바뀔 때마다 다음 출근 알람 1건을 재계산 · 재예약
+        // v1.3.8: 별도 알람은 근무 데이터와 무관하지만, 예약 상태를 최신으로 맞춰 둡니다
         try {
-            CommuteAlarmScheduler.reschedule(this)
+            CommuteAlarmScheduler.rescheduleAll(this)
         } catch (_: Exception) {
         }
     }
@@ -3941,6 +3943,287 @@ class MainActivity : AppCompatActivity() {
             },
             lpMatch().apply { topMargin = dp(8) }
         )
+
+        // ⑥ v1.3.8 별도 알람 (반복 · 1회성 — 출근 알람과 완전히 분리)
+        addCustomAlarmSection(root)
+    }
+
+    // ── v1.3.8 별도 알람(반복 · 1회성) — 출근 알람 · 근무표와 무관하게 울리는 알람 ──
+
+    private fun addCustomAlarmSection(root: LinearLayout) {
+        val alarms = prefs().customAlarms
+        val nowMillis = System.currentTimeMillis()
+        root.addView(makeSectionTitle("⏰ 별도 알람"))
+        root.addView(
+            makeText(
+                "출근 알람과 별개로 반복 · 1회성 알람을 따로 맞춰요. OFF · 연차 · 병가인 날에도 울려요.",
+                11.5f, WcColors.DIM, false
+            ).apply { setLineSpacing(0f, 1.3f) },
+            lpMatch().apply { topMargin = dp(4) }
+        )
+        if (alarms.isEmpty()) {
+            root.addView(
+                makeText("별도 알람이 없어요. 아래 「+ 별도 알람 추가」로 만들어 보세요.", 12.5f, WcColors.DIM, true),
+                lpMatch().apply { topMargin = dp(8) }
+            )
+        }
+        for (alarm in alarms) {
+            addCustomAlarmRow(root, alarm, nowMillis)
+        }
+        root.addView(
+            makeActionButton("+ 별도 알람 추가", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) {
+                stopCommutePreview()
+                showCustomAlarmDialog(null)
+            },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+    }
+
+    /** 별도 알람 목록 행: 시각(크게) · 날짜/요일 요약 · 라벨 · 개별 ON/OFF 스위치 · 삭제(✕) — 행을 누르면 수정 */
+    private fun addCustomAlarmRow(root: LinearLayout, alarm: CustomAlarm, nowMillis: Long) {
+        val past = CustomAlarmLogic.isPastOneshot(alarm, nowMillis)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(dp(12), dp(6), dp(8), dp(6))
+        row.background = bgRounded(WcColors.PANEL, 12f)
+        row.layoutParams = lpMatch().apply { topMargin = dp(6) }
+        row.isClickable = true
+        row.setOnClickListener {
+            stopCommutePreview()
+            showCustomAlarmDialog(alarm)
+        }
+
+        val textCol = LinearLayout(this)
+        textCol.orientation = LinearLayout.VERTICAL
+        textCol.isClickable = false
+        val activeLook = alarm.enabled && !past
+        textCol.addView(
+            makeText(CustomAlarmLogic.timeText(alarm), 18f, if (activeLook) WcColors.TEXT else WcColors.DIM, true)
+        )
+        val subText = CustomAlarmLogic.rowSubtitle(alarm) + if (past) " · 지난 시각(울리지 않음)" else ""
+        val sub = makeText(subText, 12f, if (past) WcColors.SUN else WcColors.DIM, true)
+        sub.setLineSpacing(0f, 1.2f)
+        textCol.addView(sub, lpMatch().apply { topMargin = dp(3) })
+        row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val sw = SwitchCompat(this)
+        sw.isChecked = activeLook
+        applyClearSwitchColors(sw)
+        sw.setOnCheckedChangeListener { _, checked ->
+            if (checked && CustomAlarmLogic.isPastOneshot(alarm, System.currentTimeMillis())) {
+                toast("이미 지난 시각이에요. 알람을 눌러 날짜를 바꿔 주세요.")
+                rerenderSettings()
+                return@setOnCheckedChangeListener
+            }
+            val updated = CustomAlarmLogic.toggleAlarm(prefs().customAlarms, alarm.id, checked)
+            prefs().customAlarms = updated
+            CommuteAlarmScheduler.rescheduleCustom(this)
+            toast("${CustomAlarmLogic.timeText(alarm)} 별도 알람을 ${if (checked) "켰어요" else "껐어요"}.")
+            rerenderSettings()
+        }
+        row.addView(sw)
+
+        val del = makeText("✕", 15f, WcColors.SUN, true)
+        del.gravity = Gravity.CENTER
+        del.setPadding(dp(12), dp(8), dp(12), dp(8))
+        del.setOnClickListener {
+            val updated = CustomAlarmLogic.removeAlarm(prefs().customAlarms, alarm.id)
+            prefs().customAlarms = updated
+            CommuteAlarmScheduler.rescheduleCustom(this)
+            toast("${CustomAlarmLogic.timeText(alarm)} 별도 알람을 삭제했어요.")
+            rerenderSettings()
+        }
+        val delLp = lpWrap()
+        delLp.marginStart = dp(6)
+        row.addView(del, delLp)
+        root.addView(row)
+    }
+
+    /** 별도 알람 추가 · 수정 다이얼로그 — 유형 · 시각 · 날짜/요일 · 라벨 */
+    private fun showCustomAlarmDialog(existing: CustomAlarm?) {
+        val isEdit = existing != null
+        var mode = existing?.mode?.takeIf { it == CustomAlarmLogic.MODE_REPEAT } ?: CustomAlarmLogic.MODE_ONCE
+        // 새 알람 기본 시각: 지금보다 뒤인 가장 가까운 30분 경계 (지난 시각이 되지 않도록)
+        val nowTime = LocalTime.now()
+        val nextSlot = ((nowTime.hour * 60 + nowTime.minute) / 30 + 1) * 30
+        val defaultDay = LocalDate.now().plusDays(if (nextSlot >= 24 * 60) 1L else 0L)
+        val defaultMinuteOfDay = nextSlot % (24 * 60)
+        var hour = existing?.hour ?: (defaultMinuteOfDay / 60)
+        var minute = existing?.minute ?: (defaultMinuteOfDay % 60)
+        var date: LocalDate = CustomAlarmLogic.parseDateOrNull(existing?.dateIso) ?: defaultDay
+        val days = LinkedHashSet<Int>(existing?.repeatDays?.filter { it in 1..7 } ?: emptyList())
+        if (mode == CustomAlarmLogic.MODE_REPEAT && days.isEmpty()) days.addAll(CustomAlarmLogic.WEEKDAYS)
+
+        val scroller = ScrollView(this)
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(10), dp(20), dp(4))
+        scroller.addView(box)
+
+        val labelInput = EditText(this)
+        labelInput.hint = "예: 오일 교환, 보험 만기"
+        labelInput.setText(existing?.label.orEmpty())
+        labelInput.textSize = 14.5f
+        labelInput.isSingleLine = true
+        labelInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        labelInput.setTextColor(WcColors.TEXT)
+        labelInput.setHintTextColor(WcColors.DIM)
+        labelInput.background = bgRounded(WcColors.PANEL, 12f, WcColors.BORDER, 1f)
+        labelInput.setPadding(dp(12), dp(10), dp(12), dp(10))
+        labelInput.filters = arrayOf(InputFilter.LengthFilter(CustomAlarmLogic.MAX_LABEL_LENGTH))
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (isEdit) "별도 알람 수정" else "별도 알람 추가")
+            .setView(scroller)
+            .setPositiveButton("저장", null)
+            .setNegativeButton("취소", null)
+            .create()
+
+        fun toggleChipRow(labels: List<String>, activeOf: (Int) -> Boolean, marginTopDp: Int, onPick: (Int) -> Unit): LinearLayout {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.layoutParams = lpMatch().apply { topMargin = dp(marginTopDp) }
+            for ((i, label) in labels.withIndex()) {
+                val active = activeOf(i)
+                val c = makeText(label, 13f, if (active) Color.WHITE else WcColors.TEXT, true)
+                c.gravity = Gravity.CENTER
+                c.isSingleLine = true
+                c.setPadding(dp(2), dp(10), dp(2), dp(10))
+                c.background = if (active) bgRounded(WcColors.NAVY, 12f) else bgRounded(WcColors.PANEL, 12f, WcColors.BORDER, 1f)
+                c.setOnClickListener { onPick(i) }
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                if (i > 0) lp.marginStart = dp(5)
+                row.addView(c, lp)
+            }
+            return row
+        }
+
+        fun renderDialog() {
+            box.removeAllViews()
+            box.addView(makeText("유형", 13f, WcColors.DIM, true))
+            box.addView(
+                toggleChipRow(listOf("1회성", "반복"), { i -> (i == 0) == (mode == CustomAlarmLogic.MODE_ONCE) }, 6) { i ->
+                    val newMode = if (i == 0) CustomAlarmLogic.MODE_ONCE else CustomAlarmLogic.MODE_REPEAT
+                    if (newMode != mode) {
+                        mode = newMode
+                        if (mode == CustomAlarmLogic.MODE_REPEAT && days.isEmpty()) days.addAll(CustomAlarmLogic.WEEKDAYS)
+                        renderDialog()
+                    }
+                }
+            )
+
+            box.addView(makeText("시각", 13f, WcColors.DIM, true), lpMatch().apply { topMargin = dp(14) })
+            val timeBtn = makeText(String.format(Locale.US, "🕘  %02d:%02d", hour, minute), 16f, WcColors.TEXT, true)
+            timeBtn.gravity = Gravity.CENTER
+            timeBtn.setPadding(dp(12), dp(12), dp(12), dp(12))
+            timeBtn.background = bgRounded(WcColors.PANEL, 12f, WcColors.BORDER, 1f)
+            timeBtn.setOnClickListener {
+                TimePickerDialog(this, { _, h, m ->
+                    hour = h
+                    minute = m
+                    renderDialog()
+                }, hour, minute, true).show()
+            }
+            box.addView(timeBtn, lpMatch().apply { topMargin = dp(6) })
+
+            if (mode == CustomAlarmLogic.MODE_ONCE) {
+                box.addView(makeText("날짜", 13f, WcColors.DIM, true), lpMatch().apply { topMargin = dp(14) })
+                val dateBtn = makeText("📅  ${CustomAlarmLogic.dateText(date)}", 16f, WcColors.TEXT, true)
+                dateBtn.gravity = Gravity.CENTER
+                dateBtn.setPadding(dp(12), dp(12), dp(12), dp(12))
+                dateBtn.background = bgRounded(WcColors.PANEL, 12f, WcColors.BORDER, 1f)
+                dateBtn.setOnClickListener {
+                    DatePickerDialog(this, { _, y, mo, d ->
+                        date = LocalDate.of(y, mo + 1, d)
+                        renderDialog()
+                    }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+                }
+                box.addView(dateBtn, lpMatch().apply { topMargin = dp(6) })
+            } else {
+                box.addView(makeText("반복 요일", 13f, WcColors.DIM, true), lpMatch().apply { topMargin = dp(14) })
+                val weekLabels = (1..7).map { CustomAlarmLogic.dayLabel(it) }
+                box.addView(
+                    toggleChipRow(weekLabels, { i -> (i + 1) in days }, 6) { i ->
+                        val d = i + 1
+                        if (d in days) days.remove(d) else days.add(d)
+                        renderDialog()
+                    }
+                )
+                box.addView(
+                    toggleChipRow(
+                        listOf("매일", "평일", "주말"),
+                        { i ->
+                            when (i) {
+                                0 -> days.toSet() == CustomAlarmLogic.ALL_DAYS
+                                1 -> days.toSet() == CustomAlarmLogic.WEEKDAYS
+                                else -> days.toSet() == CustomAlarmLogic.WEEKEND
+                            }
+                        },
+                        8
+                    ) { i ->
+                        days.clear()
+                        days.addAll(
+                            when (i) {
+                                0 -> CustomAlarmLogic.ALL_DAYS
+                                1 -> CustomAlarmLogic.WEEKDAYS
+                                else -> CustomAlarmLogic.WEEKEND
+                            }
+                        )
+                        renderDialog()
+                    }
+                )
+                if (days.isNotEmpty()) {
+                    box.addView(
+                        makeText("→ ${CustomAlarmLogic.repeatSummary(days)}", 12f, WcColors.DIM, true),
+                        lpMatch().apply { topMargin = dp(6) }
+                    )
+                }
+            }
+
+            box.addView(makeText("라벨 (선택)", 13f, WcColors.DIM, true), lpMatch().apply { topMargin = dp(14) })
+            if (labelInput.parent != null) {
+                (labelInput.parent as? ViewGroup)?.removeView(labelInput)
+            }
+            box.addView(labelInput, lpMatch().apply { topMargin = dp(6) })
+        }
+
+        renderDialog()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (mode == CustomAlarmLogic.MODE_REPEAT && days.isEmpty()) {
+                    toast("반복할 요일을 하나 이상 선택해 주세요.")
+                    return@setOnClickListener
+                }
+                val nowMillis = System.currentTimeMillis()
+                val candidate = CustomAlarm(
+                    id = existing?.id ?: 0,
+                    enabled = true,
+                    label = labelInput.text.toString().trim(),
+                    hour = hour,
+                    minute = minute,
+                    mode = mode,
+                    dateIso = if (mode == CustomAlarmLogic.MODE_ONCE) date.toString() else "",
+                    repeatDays = if (mode == CustomAlarmLogic.MODE_REPEAT) days.toSet() else emptySet()
+                )
+                val past = mode == CustomAlarmLogic.MODE_ONCE && CustomAlarmLogic.isPastOneshot(candidate, nowMillis)
+                val toSave = if (past) candidate.copy(enabled = false) else candidate
+                val current = prefs().customAlarms
+                val updated = if (isEdit) CustomAlarmLogic.updateAlarm(current, toSave) else CustomAlarmLogic.addAlarm(current, toSave)
+                prefs().customAlarms = updated
+                CommuteAlarmScheduler.rescheduleCustom(this)
+                toast(
+                    when {
+                        past -> "이미 지난 시각이에요. 울리지 않도록 꺼 둔 상태로 저장했어요."
+                        isEdit -> "별도 알람을 수정했어요."
+                        else -> "별도 알람을 추가했어요."
+                    }
+                )
+                dialog.dismiss()
+                rerenderSettings()
+            }
+        }
+        dialog.show()
     }
 
     /** 알람 시간 그룹(11:30 / 12:30) — 각 알람 행: 시간 · 개별 ON/OFF 스위치 · 삭제(✕) + 「+ 시간 추가」 */

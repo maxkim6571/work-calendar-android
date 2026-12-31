@@ -32,16 +32,24 @@ object CommuteAlarmScheduler {
     const val ACTION_STOP_RINGING = "com.taehyeon.workcalendar.action.COMMUTE_ALARM_STOP_RINGING"
     /** 울리는 중인 AlarmRingActivity 를 즉시 정지시키는 앱 내부 방송. */
     const val ACTION_RING_STOP = "com.taehyeon.workcalendar.action.COMMUTE_ALARM_RING_STOP"
+    /** v1.3.8 별도 알람(반복 · 1회성) 울림 — 출근 알람과 다른 action · requestCode 로 따로 예약합니다. */
+    const val ACTION_CUSTOM_FIRE = "com.taehyeon.workcalendar.action.CUSTOM_ALARM_FIRE"
 
     const val EXTRA_TEST = "extra_test"
     const val EXTRA_SNOOZE = "extra_snooze"
     const val EXTRA_TRIGGER_AT = "extra_trigger_at"
     const val EXTRA_SHIFT_LABEL = "extra_shift_label"
+    const val EXTRA_CUSTOM = "extra_custom"
+    const val EXTRA_CUSTOM_ID = "extra_custom_id"
+    const val EXTRA_CUSTOM_SUMMARY = "extra_custom_summary"
 
     private const val REQ_REAL = 1001
     private const val REQ_TEST = 1002
     private const val REQ_SNOOZE = 1003
     private const val REQ_SHOW = 1004
+    private const val REQ_CUSTOM_SNOOZE = 1005
+    /** 별도 알람 1건마다 고유한 requestCode = REQ_CUSTOM_BASE + 알람 id (출근 알람 1001~1005 와 겹치지 않음). */
+    private const val REQ_CUSTOM_BASE = 5000
 
     const val TEST_DELAY_MS = 5_000L
     const val SNOOZE_DELAY_MS = 5 * 60_000L
@@ -63,6 +71,147 @@ object CommuteAlarmScheduler {
             requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
+     * 출근 알람 · 별도 알람을 모두 다시 예약합니다 (앱 시작 · 근무 데이터 변경 · 재부팅 · 앱 업데이트 때 사용).
+     * 두 예약은 action · requestCode 가 서로 달라 같은 시각이어도 둘 다 울립니다.
+     */
+    fun rescheduleAll(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+        val app = context.applicationContext
+        reschedule(app, nowMillis)
+        rescheduleCustom(app, nowMillis)
+    }
+
+    private fun customPendingIntent(
+        app: Context,
+        action: String,
+        requestCode: Int,
+        triggerAt: Long = 0L,
+        label: String = "",
+        customId: Int = 0,
+        summary: String = "",
+        isSnooze: Boolean = false
+    ): PendingIntent {
+        val intent = Intent(app, CommuteAlarmReceiver::class.java).apply {
+            this.action = action
+            putExtra(EXTRA_TRIGGER_AT, triggerAt)
+            putExtra(EXTRA_SHIFT_LABEL, label)
+            putExtra(EXTRA_CUSTOM, true)
+            putExtra(EXTRA_CUSTOM_ID, customId)
+            putExtra(EXTRA_CUSTOM_SUMMARY, summary)
+            if (isSnooze) putExtra(EXTRA_SNOOZE, true)
+        }
+        return PendingIntent.getBroadcast(
+            app,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun scheduleAlarmAt(app: Context, at: Long, pi: PendingIntent, exact: Boolean): Boolean {
+        val am = app.getSystemService(AlarmManager::class.java) ?: return false
+        return try {
+            if (exact) {
+                try {
+                    am.setAlarmClock(AlarmManager.AlarmClockInfo(at, showAppPendingIntent(app)), pi)
+                } catch (e: SecurityException) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                }
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * v1.3.8 별도 알람 재예약.
+     *  - 켜져 있고 다음 울림이 있는 알람마다 고유 requestCode 로 1건씩 예약합니다(같은 시각 여러 건 · 출근 알람과 같은 시각도 각각 울림).
+     *  - 출근 알람 전체 ON/OFF · 근무표(OFF · 연차 · 병가) · 건너뛰기와 무관합니다.
+     *  - 시각이 지난 1회성 알람은 자동으로 꺼 둔 상태(enabled = false)로 정리합니다.
+     */
+    fun rescheduleCustom(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+        val app = context.applicationContext
+        val prefs = UserPrefs.get(app)
+        val am = app.getSystemService(AlarmManager::class.java)
+        // 이전에 예약해 둔 별도 알람 전부 취소 (삭제 · 수정 · 끔 반영)
+        for (id in prefs.customAlarmScheduledIds) {
+            try {
+                am?.cancel(customPendingIntent(app, ACTION_CUSTOM_FIRE, REQ_CUSTOM_BASE + id))
+            } catch (_: Exception) {
+            }
+        }
+        val stored = prefs.customAlarms
+        val cleaned = CustomAlarmLogic.disableExpiredOneshot(stored, nowMillis, ZoneId.systemDefault())
+        if (cleaned != stored) prefs.customAlarms = cleaned
+        val active = CustomAlarmLogic.upcoming(cleaned, nowMillis, ZoneId.systemDefault())
+        val scheduled = LinkedHashSet<Int>()
+        val exact = canScheduleExact(app)
+        for (item in active) {
+            val a = item.alarm
+            val pi = customPendingIntent(
+                app,
+                ACTION_CUSTOM_FIRE,
+                REQ_CUSTOM_BASE + a.id,
+                item.triggerAtMillis,
+                CustomAlarmLogic.displayLabel(a),
+                a.id,
+                CustomAlarmLogic.scheduleSummary(a)
+            )
+            if (scheduleAlarmAt(app, item.triggerAtMillis, pi, exact)) scheduled.add(a.id)
+        }
+        prefs.customAlarmScheduledIds = scheduled
+    }
+
+    /**
+     * 별도 알람 1건이 울렸을 때: 1회성이면 자동으로 끄고, 반복이면 그 알람의 다음 회차만 다시 예약합니다.
+     * 다른 별도 알람(같은 시각에 대기 중인 것 포함)은 건드리지 않습니다.
+     */
+    fun onCustomAlarmFired(context: Context, customId: Int, triggerAtMillis: Long) {
+        if (customId <= 0) return
+        val app = context.applicationContext
+        val prefs = UserPrefs.get(app)
+        val am = app.getSystemService(AlarmManager::class.java)
+        val updated = CustomAlarmLogic.markFired(prefs.customAlarms, customId)
+        prefs.customAlarms = updated
+        val scheduled = prefs.customAlarmScheduledIds.toMutableSet()
+        scheduled.remove(customId)
+        try {
+            am?.cancel(customPendingIntent(app, ACTION_CUSTOM_FIRE, REQ_CUSTOM_BASE + customId))
+        } catch (_: Exception) {
+        }
+        val alarm = updated.firstOrNull { it.id == customId }
+        if (alarm != null && alarm.enabled) {
+            val anchor = maxOf(System.currentTimeMillis(), triggerAtMillis + 1000L)
+            val next = CustomAlarmLogic.nextTriggerMillis(alarm, anchor, ZoneId.systemDefault())
+            if (next != null) {
+                val pi = customPendingIntent(
+                    app,
+                    ACTION_CUSTOM_FIRE,
+                    REQ_CUSTOM_BASE + customId,
+                    next,
+                    CustomAlarmLogic.displayLabel(alarm),
+                    customId,
+                    CustomAlarmLogic.scheduleSummary(alarm)
+                )
+                if (scheduleAlarmAt(app, next, pi, canScheduleExact(app))) scheduled.add(customId)
+            }
+        }
+        prefs.customAlarmScheduledIds = scheduled
+    }
+
+    /** 화면 표시용: 지금 설정 기준 가장 가까운 별도 알람 1건 (상태를 바꾸지 않음). */
+    fun computeNextCustom(context: Context): CustomAlarmNext? {
+        val app = context.applicationContext
+        return CustomAlarmLogic.nextAlarm(
+            UserPrefs.get(app).customAlarms,
+            System.currentTimeMillis(),
+            ZoneId.systemDefault()
         )
     }
 
@@ -123,11 +272,21 @@ object CommuteAlarmScheduler {
         return scheduleOneShot(app, at, pi)
     }
 
-    /** 5분 뒤 다시 울림 예약 (실제 출근 알람 예약은 건드리지 않음). */
-    fun scheduleSnooze(context: Context, delayMs: Long = SNOOZE_DELAY_MS): Boolean {
+    /** 5분 뒤 다시 울림 예약 (실제 출근 알람 예약은 건드리지 않음). 별도 알람이면 custom = true · 라벨을 그대로 넘깁니다. */
+    fun scheduleSnooze(
+        context: Context,
+        delayMs: Long = SNOOZE_DELAY_MS,
+        label: String = "5분 뒤 다시 울림",
+        custom: Boolean = false,
+        summary: String = ""
+    ): Boolean {
         val app = context.applicationContext
         val at = System.currentTimeMillis() + delayMs
-        val pi = receiverPendingIntent(app, ACTION_SNOOZE, REQ_SNOOZE, at, "5분 뒤 다시 울림")
+        val pi = if (custom) {
+            customPendingIntent(app, ACTION_SNOOZE, REQ_CUSTOM_SNOOZE, at, label, 0, summary, isSnooze = true)
+        } else {
+            receiverPendingIntent(app, ACTION_SNOOZE, REQ_SNOOZE, at, label)
+        }
         return scheduleOneShot(app, at, pi)
     }
 
