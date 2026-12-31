@@ -297,15 +297,12 @@ class V127FeaturesTest {
     }
 
     @Test
-    fun changelog_v127MentionsAllFourFeaturesAndFeedback() {
-        val entry = AppChangelog.ENTRIES.first { it.version == "1.2.7" }
-        assertEquals("1.2.7", entry.version)
+    fun changelog_firstReleaseMentionsCalendarBackgroundMemoWidgetsFeedback() {
+        val entry = AppChangelog.ENTRIES.first { it.version == AppChangelog.currentVersion }
         val text = entry.items.joinToString("\n")
-        assertTrue(text.contains("사용 방법"))
         assertTrue(text.contains("달력 배경"))
         assertTrue(text.contains("메모"))
         assertTrue(text.contains("위젯 3종"))
         assertTrue(text.contains("피드백"))
-        assertTrue(text.contains("GitHub Issues"))
     }
 }

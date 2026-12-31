@@ -318,13 +318,13 @@ class CommuteAlarmSoundFallbackTest {
     // ── 4. 버전 · 변경 이력 ──
 
     @Test
-    fun changelog_v129MentionsMultiStageFallbackAndBundledSound() {
-        val entry = AppChangelog.ENTRIES.first { it.version == "1.2.9" }
-        assertEquals("2026-12-31", entry.date)
+    fun changelog_firstReleaseMentionsAlarmSoundOptions() {
+        val entry = AppChangelog.ENTRIES.first { it.version == AppChangelog.currentVersion }
         val text = entry.items.joinToString("\n")
-        assertTrue(text.contains("다단계 폴백"))
-        assertTrue(text.contains("앱 내장 알람음"))
-        assertTrue(text.contains("getActualDefaultRingtoneUri"))
-        assertTrue(text.contains("default_commute_alarm.wav"))
+        assertTrue(text.contains("알람음"))
+        assertTrue(text.contains("기본 벨소리"))
+        assertTrue(text.contains("무음(진동만)"))
+        assertTrue(text.contains("미리듣기"))
+        assertTrue(text.contains("알람 소리 크기"))
     }
 }

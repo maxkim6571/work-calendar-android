@@ -11,10 +11,13 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.InputFilter
@@ -27,6 +30,7 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -92,6 +96,22 @@ class MainActivity : AppCompatActivity() {
     private var commutePreviewPlayer: CommuteAlarmSoundPlayer? = null
     private var commutePreviewing = false
     private var pendingCommutePermissionReturn = false
+    // v1.0.0: 인앱 알람 소리 크기 슬라이더 — 시스템 알람 볼륨(STREAM_ALARM)과 양방향 실시간 연동
+    private val alarmVolumeController: AlarmVolumeController by lazy { AlarmVolumeController(this) }
+    private var alarmVolumeSeek: SeekBar? = null
+    private var alarmVolumeValue: TextView? = null
+    private var alarmVolumeHint: TextView? = null
+    private var alarmVolumeApplyFailed = false
+    private val alarmVolumeHandler = Handler(Looper.getMainLooper())
+    private val alarmVolumeSyncOnce = Runnable { syncAlarmVolumeUi() }
+    private val alarmVolumeSyncTicker = object : Runnable {
+        override fun run() {
+            val d = settingsDialogRef
+            if (d == null || !d.isShowing || alarmVolumeSeek == null) return
+            syncAlarmVolumeUi()
+            alarmVolumeHandler.postDelayed(this, ALARM_VOLUME_TICK_MS)
+        }
+    }
     // v1.3.1: 위젯 탭으로 앱에 진입할 때 열려 있던 AlertDialog 도 함께 닫기 위해 마지막 다이얼로그를 기억합니다.
     private var activeAlertDialog: AlertDialog? = null
 
@@ -192,6 +212,9 @@ class MainActivity : AppCompatActivity() {
         dataUpdatedAt = LocalTime.now()
 
         setContentView(R.layout.activity_main)
+        // v1.0.0: 앱 안에서 옆면 볼륨 버튼을 누르면 미디어가 아니라 알람 볼륨이 조절되게 합니다.
+        // (설정 시트 등 다이얼로그 창은 newSheet() 에서 같은 값으로 맞춥니다.)
+        volumeControlStream = AudioManager.STREAM_ALARM
         bindViews()
         setupListeners()
         setupSystemBarInsets()
@@ -400,11 +423,25 @@ class MainActivity : AppCompatActivity() {
             pendingCommutePermissionReturn = false
             if (settingsDialogRef?.isShowing == true) rerenderSettings()
         }
+        // v1.0.0: 앱으로 돌아오면 슬라이더를 실제 알람 볼륨에 맞춥니다.
+        syncAlarmVolumeUi()
     }
 
     override fun onStop() {
         stopCommutePreview()
+        stopAlarmVolumeSyncTicker()
         super.onStop()
+    }
+
+    /** v1.0.0: 옆면 볼륨 버튼으로 시스템 알람 볼륨이 바뀐 뒤 슬라이더 · % 표시를 맞춥니다. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (AlarmVolumeLogic.isVolumeKey(keyCode)) scheduleAlarmVolumeSync()
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) syncAlarmVolumeUi()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -975,6 +1012,11 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
         dialog.setContentView(scroll)
+        try {
+            // v1.0.0: 시트(다이얼로그 창)가 떠 있을 때 옆면 볼륨 버튼은 알람 볼륨을 조절합니다.
+            dialog.window?.setVolumeControlStream(AudioManager.STREAM_ALARM)
+        } catch (_: Exception) {
+        }
         try {
             // v1.2.3: 시트를 손가락으로 끌어 닫을 수 없게 고정합니다(isDraggable=false).
             // 내용을 스크롤 내렸다가 다시 올리려고 아래로 스와이프할 때 시트 닫기 드래그로 가로채여
@@ -3401,10 +3443,17 @@ class MainActivity : AppCompatActivity() {
             if (currentSheet === dialog) currentSheet = null
             if (settingsDialogRef === dialog) {
                 stopCommutePreview()
+                stopAlarmVolumeSyncTicker()
+                alarmVolumeSeek = null
+                alarmVolumeValue = null
+                alarmVolumeHint = null
+                alarmVolumeApplyFailed = false
                 settingsDialogRef = null
                 settingsRootRef = null
             }
         }
+        // v1.0.0: 설정 시트가 떠 있는 동안 옆면 볼륨 버튼을 누르면 시스템 대신 알람 볼륨을 바로 조절합니다.
+        dialog.setOnKeyListener { _, keyCode, event -> onSettingsSheetVolumeKey(keyCode, event) }
         renderSettingsContent(dialog, root)
         dialog.show()
     }
@@ -4378,6 +4427,69 @@ class MainActivity : AppCompatActivity() {
         soundPanel.layoutParams = lpMatch().apply { topMargin = dp(6) }
         root.addView(soundPanel)
 
+        // ── v1.0.0: 🔊 알람 소리 크기 — 폰의 시스템 알람 볼륨(STREAM_ALARM)과 양방향 실시간 연동 ──
+        val volRow = LinearLayout(this)
+        volRow.orientation = LinearLayout.HORIZONTAL
+        volRow.gravity = Gravity.CENTER_VERTICAL
+        volRow.layoutParams = lpMatch().apply { topMargin = dp(12) }
+        volRow.addView(
+            makeText("🔊 알람 소리 크기", 13.5f, WcColors.DIM, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val volVal = makeText("", 19f, WcColors.NAVY, true)
+        volRow.addView(volVal, lpWrap())
+        root.addView(volRow)
+
+        val volSeek = SeekBar(this)
+        volSeek.layoutParams = lpMatch().apply { topMargin = dp(2) }
+        volSeek.progressTintList = ColorStateList.valueOf(WcColors.NAVY)
+        volSeek.thumbTintList = ColorStateList.valueOf(WcColors.NAVY)
+        volSeek.contentDescription = "알람 소리 크기 조절"
+        root.addView(volSeek)
+
+        val volHint = makeText("", 11.5f, WcColors.SUN, true)
+        volHint.setLineSpacing(0f, 1.3f)
+        volHint.layoutParams = lpMatch().apply { topMargin = dp(2) }
+        root.addView(volHint)
+        root.addView(
+            makeText(
+                "이 슬라이더는 폰의 알람 볼륨을 직접 바꿔요. 옆면 볼륨 버튼으로 조절해도 여기에 바로 반영돼요.",
+                11.5f, WcColors.DIM, false
+            ).apply { setLineSpacing(0f, 1.3f) },
+            lpMatch().apply { topMargin = dp(2) }
+        )
+
+        alarmVolumeSeek = volSeek
+        alarmVolumeValue = volVal
+        alarmVolumeHint = volHint
+        alarmVolumeApplyFailed = false
+        val volCtrl = alarmVolumeController
+        volSeek.max = AlarmVolumeLogic.sanitizeMax(volCtrl.maxIndex())
+        volSeek.progress = AlarmVolumeLogic.clampIndex(volCtrl.currentIndex(), volSeek.max)
+        volSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val max = volSeek.max
+                val idx = AlarmVolumeLogic.clampIndex(progress, max)
+                if (fromUser) {
+                    // 시스템 알람 볼륨에 즉시 반영 — 재생 중인 미리듣기(USAGE_ALARM)에도 바로 적용됩니다.
+                    alarmVolumeApplyFailed = !volCtrl.setIndex(idx)
+                }
+                updateAlarmVolumeLabels(idx, max)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (alarmVolumeApplyFailed) {
+                    alarmVolumeApplyFailed = false
+                    toast("이 폰에서는 알람 볼륨을 바꿀 수 없어요. 방해금지 모드 · 소리 설정을 확인해 주세요.")
+                }
+                syncAlarmVolumeUi()
+            }
+        })
+        syncAlarmVolumeUi()
+        startAlarmVolumeSyncTicker()
+
         val previewRow = LinearLayout(this)
         previewRow.orientation = LinearLayout.HORIZONTAL
         previewRow.layoutParams = lpMatch().apply { topMargin = dp(8) }
@@ -4646,6 +4758,63 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
         }
+    }
+
+    // ── v1.0.0: 인앱 알람 소리 크기 슬라이더 (시스템 STREAM_ALARM 볼륨 연동) ──
+
+    /** 현재 시스템 알람 볼륨을 읽어 슬라이더 · % 표시 · 안내 문구를 맞춥니다. */
+    private fun syncAlarmVolumeUi() {
+        val seek = alarmVolumeSeek ?: return
+        val max = AlarmVolumeLogic.sanitizeMax(alarmVolumeController.maxIndex())
+        val index = AlarmVolumeLogic.clampIndex(alarmVolumeController.currentIndex(), max)
+        if (seek.max != max) seek.max = max
+        if (seek.progress != index) seek.progress = index
+        updateAlarmVolumeLabels(index, max)
+    }
+
+    /** 슬라이더 오른쪽 % 표시와 아래 안내 문구를 갱신합니다. */
+    private fun updateAlarmVolumeLabels(index: Int, maxIndex: Int) {
+        val percent = AlarmVolumeLogic.percentOf(index, maxIndex)
+        alarmVolumeValue?.let {
+            it.text = AlarmVolumeLogic.percentLabel(percent)
+            it.setTextColor(if (percent <= 0) WcColors.SUN else WcColors.NAVY)
+        }
+        val hintTv = alarmVolumeHint ?: return
+        val silentMode = CommuteAlarmSoundPolicy.effectiveMode(prefs().commuteAlarmSettings()) == CommuteAlarmSoundPolicy.MODE_SILENT
+        val hint = AlarmVolumeLogic.hintText(index, maxIndex, silentMode)
+        hintTv.text = hint
+        hintTv.visibility = if (hint.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    /** 설정 시트가 열려 있는 동안 일정 간격으로 시스템 알람 볼륨을 다시 읽어 슬라이더를 맞춥니다. */
+    private fun startAlarmVolumeSyncTicker() {
+        alarmVolumeHandler.removeCallbacks(alarmVolumeSyncTicker)
+        alarmVolumeHandler.postDelayed(alarmVolumeSyncTicker, ALARM_VOLUME_TICK_MS)
+    }
+
+    private fun stopAlarmVolumeSyncTicker() {
+        alarmVolumeHandler.removeCallbacks(alarmVolumeSyncTicker)
+        alarmVolumeHandler.removeCallbacks(alarmVolumeSyncOnce)
+    }
+
+    /** 볼륨 버튼이 처리된 직후(시스템 반영 뒤) 슬라이더를 한 번 맞춥니다. */
+    private fun scheduleAlarmVolumeSync() {
+        alarmVolumeHandler.removeCallbacks(alarmVolumeSyncOnce)
+        alarmVolumeHandler.postDelayed(alarmVolumeSyncOnce, ALARM_VOLUME_SYNC_DELAY_MS)
+    }
+
+    /**
+     * v1.0.0: 설정 시트(다이얼로그 창)에서 옆면 볼륨 버튼을 누르면 미디어가 아니라
+     * 시스템 알람 볼륨을 한 단계 올리거나 내립니다. 다른 키는 그대로 통과시킵니다.
+     */
+    private fun onSettingsSheetVolumeKey(keyCode: Int, event: KeyEvent?): Boolean {
+        val step = AlarmVolumeLogic.volumeKeyStep(keyCode)
+        if (step == 0) return false
+        if (event?.action == KeyEvent.ACTION_DOWN) {
+            alarmVolumeController.adjustBy(step)
+            scheduleAlarmVolumeSync()
+        }
+        return true
     }
 
     private fun rerenderSettings() {
@@ -5453,5 +5622,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val KEY_SHARE_KEY = "shareHandledKey"
         private const val MAX_IMPORT_BYTES = 30 * 1024 * 1024
+        // v1.0.0: 알람 볼륨 슬라이더 동기화 주기 · 볼륨 버튼 반영 지연
+        private const val ALARM_VOLUME_TICK_MS = 400L
+        private const val ALARM_VOLUME_SYNC_DELAY_MS = 120L
     }
 }

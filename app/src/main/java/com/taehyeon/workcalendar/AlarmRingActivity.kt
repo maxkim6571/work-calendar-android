@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -68,6 +69,8 @@ class AlarmRingActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v1.0.0: 알람이 울리는 화면에서도 옆면 볼륨 버튼은 미디어가 아니라 알람 볼륨을 조절합니다.
+        volumeControlStream = AudioManager.STREAM_ALARM
         showOverLockScreen()
         val isTest = intent.getBooleanExtra(EXTRA_TEST, false)
         val isSnooze = intent.getBooleanExtra(EXTRA_SNOOZE, false)

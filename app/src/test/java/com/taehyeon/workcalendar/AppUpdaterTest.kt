@@ -30,7 +30,7 @@ class AppUpdaterTest {
         assertTrue(AppUpdater.compareVersions("v1.2.4", "1.2.3") > 0)
         assertTrue(AppUpdater.compareVersions("1.3.0", "1.2.9") > 0)
         assertTrue(AppUpdater.compareVersions("2.0", "1.9.9") > 0)
-        assertTrue(AppUpdater.compareVersions("1.2.10", "1.2.9") > 0)
+        assertTrue(AppUpdater.compareVersions("1.2.11", "1.2.9") > 0)
         assertTrue(AppUpdater.compareVersions("1.2.3", "1.2.4") < 0)
         assertEquals(0, AppUpdater.compareVersions("1.2.4", "v1.2.4"))
         assertEquals(0, AppUpdater.compareVersions("1.3", "1.3.0"))
@@ -89,19 +89,20 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun changelog_listsCurrentThroughFirstVersion() {
+    fun changelog_listsFirstReleaseOnly() {
+        // v1.0.0 첫 공식 출시 — 업데이트 내역에는 첫 출시 v1.0.0 항목 하나만 담습니다.
         val versions = AppChangelog.ENTRIES.map { it.version }
+        assertEquals(listOf("1.0.0"), versions)
         assertEquals(AppChangelog.currentVersion, versions.first())
-        assertEquals("1.3.9", versions.first())
-        assertEquals("1.0.0", versions.last())
-        assertEquals(
-            listOf("1.3.9", "1.3.8", "1.3.7", "1.3.6", "1.3.5", "1.3.4", "1.3.3", "1.3.2", "1.3.1", "1.3.0", "1.2.9", "1.2.8", "1.2.7", "1.2.6", "1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
-            versions
-        )
-        for (entry in AppChangelog.ENTRIES) {
-            val expectedDate = if (entry.version == "1.3.9") "2027-01-01" else if (entry.version == "1.3.8" || entry.version == "1.3.7" || entry.version == "1.3.6" || entry.version == "1.3.5" || entry.version == "1.3.4" || entry.version == "1.3.3" || entry.version == "1.3.2" || entry.version == "1.3.1" || entry.version == "1.3.0" || entry.version == "1.2.9" || entry.version == "1.2.8") "2026-12-31" else "2026-12-30"
-            assertEquals(expectedDate, entry.date)
-            assertTrue("${entry.version}: 항목이 비어 있으면 안 됩니다", entry.items.isNotEmpty())
+        val entry = AppChangelog.ENTRIES.single()
+        assertEquals("2027-01-01", entry.date)
+        assertTrue(entry.title.isNotBlank())
+        assertTrue("항목이 비어 있으면 안 됩니다", entry.items.isNotEmpty())
+        // 지난 버전 표기 · 내역이 남아 있지 않아야 합니다.
+        for (old in listOf("1.1", "1.2", "1.3")) {
+            for (text in listOf(entry.title) + entry.items) {
+                assertFalse("첫 출시 안내에 지난 버전 표기가 남아 있으면 안 됩니다: $text", text.contains(old))
+            }
         }
         assertEquals("2027-01-01", AppChangelog.buildDate)
         assertEquals("맥스 (Max)", AppChangelog.DEVELOPER)
