@@ -130,10 +130,8 @@ button { color: inherit; }
   box-shadow: 0 1px 2px rgba(16,24,40,.05);
 }
 .nav-btn:active { transform: scale(.95); }
-.ikea-badge { width: 52px; height: 21px; flex: 0 0 auto; display: block; border-radius: 2px; }
 @media (max-width: 360px) {
   .m-title { font-size: 18px; }
-  .ikea-badge { width: 44px; height: 18px; }
   .mn-mid { gap: 6px; }
   .mn-title-wrap { gap: 5px; }
 }
@@ -158,7 +156,7 @@ button { color: inherit; }
   position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center;
   pointer-events: none; overflow: hidden;
 }
-.grid-wm svg { width: min(62%, 230px); height: auto; display: block; }
+.grid-wm svg { width: min(44%, 190px); height: auto; display: block; }
 .grid-wm img.wm-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .memo-dot {
   position: absolute; left: 6px; bottom: 6px; width: 6px; height: 6px; border-radius: 50%;
@@ -624,11 +622,6 @@ button { color: inherit; }
       <div class="mn-mid">
         <div class="mn-title-wrap">
           <h1 class="m-title" id="month-title">근무 달력</h1>
-          <svg class="ikea-badge" viewBox="0 0 100 40" role="img" aria-label="IKEA">
-            <path fill="#0058AB" d="M99.9856687 40H0V0h100v40z"/>
-            <path fill="#FBD914" d="M2 20c0 9.8325 20.1163 18 48.0072 18C77.898 38 98 29.8325 98 20S77.8837 2 50.0072 2C22.1306 2 2 10.1675 2 20z"/>
-            <path fill="#0058A3" fill-rule="nonzero" d="M46.448 26.0047c.3153.4477.6593.8674 1.0606 1.2452H36.6874c0-.4198-.4156-1.2732-.8743-1.9447-.4586-.6716-2.9382-4.351-2.9382-4.351v5.0505c0 .4197 0 .8254.215 1.2452h-9.0152c.215-.4198.215-.8255.215-1.2452V14.0008c0-.4197 0-.8254-.215-1.2451h9.0152c-.215.4197-.215.8254-.215 1.2451v5.2465s2.8809-3.6655 3.5402-4.519c.5016-.6435 1.118-1.553 1.118-1.9726h9.4022c-.645.4197-1.3616 1.1752-1.9493 1.8747-.516.6156-3.4398 4.0992-3.4398 4.0992s4.3284 6.4497 4.9017 7.2751zm2.8378-12.0039v12.0039c0 .4197 0 .8254-.215 1.2452h17.3999v-4.0293c-.43.2098-.8457.2098-1.2756.2098h-7.324v-1.9027h7.0373v-3.05h-7.0373v-1.9166h7.324c.43 0 .8456 0 1.2756.1959v-4.0153H49.0708c.215.4337.215.8394.215 1.2591zm41.2924 12.0039c.1433.4617.387.8814.7023 1.2452h-9.4309c.043-.4198-.1146-.8255-.2866-1.2452 0 0-.1434-.3358-.344-.8254l-.086-.2099h-5.4321l-.086.2238s-.1577.4058-.301.8255c-.1433.4197-.301.8254-.2436 1.2451h-7.4387a3.6406 3.6406 0 0 0 .6737-1.2451l4.4574-12.0039c.1577-.4197.3153-.8254.258-1.2451h12.5697c-.1146.4197.1147.8254.2724 1.2451.3726.9094 4.4 11.1784 4.7154 11.9899zm-10.6348-4.0992-1.3186-3.3578c-.1147-.3077-.215-.6295-.2867-.9513a5.5011 5.5011 0 0 1-.258.9513c-.043.14-.602 1.609-1.247 3.3578h3.1103zm-60.1399-9.1498H10c.215.4197.215.8254.215 1.2451v12.0039c0 .4197 0 .8254-.215 1.2452h9.8035c-.215-.4198-.215-.8255-.215-1.2452V14.0008c0-.4197 0-.8254.215-1.2451z"/>
-          </svg>
         </div>
         <button class="mn-today" type="button" id="go-this-month" hidden>오늘</button>
       </div>
@@ -641,10 +634,12 @@ button { color: inherit; }
       </div>
       <div class="grid-wrap">
         <div class="grid-wm" id="grid-wm" aria-hidden="true">
-          <svg viewBox="0 0 100 40">
-            <path fill="#0058AB" fill-opacity=".06" d="M99.9856687 40H0V0h100v40z"/>
-            <path fill="#FBD914" fill-opacity=".12" d="M2 20c0 9.8325 20.1163 18 48.0072 18C77.898 38 98 29.8325 98 20S77.8837 2 50.0072 2C22.1306 2 2 10.1675 2 20z"/>
-            <path fill="#0058A3" fill-rule="nonzero" fill-opacity=".09" d="M46.448 26.0047c.3153.4477.6593.8674 1.0606 1.2452H36.6874c0-.4198-.4156-1.2732-.8743-1.9447-.4586-.6716-2.9382-4.351-2.9382-4.351v5.0505c0 .4197 0 .8254.215 1.2452h-9.0152c.215-.4198.215-.8255.215-1.2452V14.0008c0-.4197 0-.8254-.215-1.2451h9.0152c-.215.4197-.215.8254-.215 1.2451v5.2465s2.8809-3.6655 3.5402-4.519c.5016-.6435 1.118-1.553 1.118-1.9726h9.4022c-.645.4197-1.3616 1.1752-1.9493 1.8747-.516.6156-3.4398 4.0992-3.4398 4.0992s4.3284 6.4497 4.9017 7.2751zm2.8378-12.0039v12.0039c0 .4197 0 .8254-.215 1.2452h17.3999v-4.0293c-.43.2098-.8457.2098-1.2756.2098h-7.324v-1.9027h7.0373v-3.05h-7.0373v-1.9166h7.324c.43 0 .8456 0 1.2756.1959v-4.0153H49.0708c.215.4337.215.8394.215 1.2591zm41.2924 12.0039c.1433.4617.387.8814.7023 1.2452h-9.4309c.043-.4198-.1146-.8255-.2866-1.2452 0 0-.1434-.3358-.344-.8254l-.086-.2099h-5.4321l-.086.2238s-.1577.4058-.301.8255c-.1433.4197-.301.8254-.2436 1.2451h-7.4387a3.6406 3.6406 0 0 0 .6737-1.2451l4.4574-12.0039c.1577-.4197.3153-.8254.258-1.2451h12.5697c-.1146.4197.1147.8254.2724 1.2451.3726.9094 4.4 11.1784 4.7154 11.9899zm-10.6348-4.0992-1.3186-3.3578c-.1147-.3077-.215-.6295-.2867-.9513a5.5011 5.5011 0 0 1-.258.9513c-.043.14-.602 1.609-1.247 3.3578h3.1103zm-60.1399-9.1498H10c.215.4197.215.8254.215 1.2451v12.0039c0 .4197 0 .8254-.215 1.2452h9.8035c-.215-.4198-.215-.8255-.215-1.2452V14.0008c0-.4197 0-.8254.215-1.2451z"/>
+          <svg viewBox="0 0 100 100">
+            <path fill="#0058AB" fill-rule="evenodd" fill-opacity=".12" d="M22,16h56a12,12 0 0 1 12,12v50a12,12 0 0 1 -12,12h-56a12,12 0 0 1 -12,-12v-50a12,12 0 0 1 12,-12z M23,21h54a8,8 0 0 1 8,8v48a8,8 0 0 1 -8,8h-54a8,8 0 0 1 -8,-8v-48a8,8 0 0 1 8,-8z"/>
+            <path fill="#FBD914" fill-opacity=".12" d="M22,16h56a12,12 0 0 1 12,12v10h-80v-10a12,12 0 0 1 12,-12z"/>
+            <path fill="#0058AB" fill-opacity=".12" d="M33,8h1a3,3 0 0 1 3,3v14a3,3 0 0 1 -3,3h-1a3,3 0 0 1 -3,-3v-14a3,3 0 0 1 3,-3z"/>
+            <path fill="#0058AB" fill-opacity=".12" d="M66,8h1a3,3 0 0 1 3,3v14a3,3 0 0 1 -3,3h-1a3,3 0 0 1 -3,-3v-14a3,3 0 0 1 3,-3z"/>
+            <path fill="#0058A3" fill-opacity=".10" d="M36,60l9,9 20,-20 4,4 -24,24 -13,-13z"/>
           </svg>
         </div>
         <div class="grid" id="cal-grid"></div>
@@ -676,7 +671,7 @@ button { color: inherit; }
     </section>
 
     <button class="help-toggle" type="button" id="help-toggle" aria-expanded="false" aria-controls="help-text">사용 방법 보기 ▾</button>
-    <p class="help-text" id="help-text" hidden>날짜를 누르면 시간대별 업무와 같이 근무하는 동료를 보고 구분·시간·연차·연장근무를 바꿀 수 있어요. 날짜 상세의 <b>메모</b> 탭에서 당일 이슈·인수인계·특이사항을 적어 둘 수 있고, 메모가 있는 날은 달력 칸 왼쪽 아래 주황 점으로 표시돼요. 아래 <b>업로드</b> 버튼으로 daily_task 엑셀(.xlsx)이나 캘린더(.ics)·JSON을 불러오면 시간대별 업무·동료까지 달력에 채워져요. 파일은 <b>이 폰 안에서만</b> 처리되고 어디에도 전송되지 않아요. 정보 버튼(ⓘ)에서 <b>달력 배경</b>(IKEA 워터마크 · 없음 · 내 사진 + 투명도 5~40%)과 <b>피드백 · 개선 건의</b>를 열 수 있어요.</p>
+    <p class="help-text" id="help-text" hidden>날짜를 누르면 시간대별 업무와 같이 근무하는 동료를 보고 구분·시간·연차·연장근무를 바꿀 수 있어요. 날짜 상세의 <b>메모</b> 탭에서 당일 이슈·인수인계·특이사항을 적어 둘 수 있고, 메모가 있는 날은 달력 칸 왼쪽 아래 주황 점으로 표시돼요. 아래 <b>업로드</b> 버튼으로 daily_task 엑셀(.xlsx)이나 캘린더(.ics)·JSON을 불러오면 시간대별 업무·동료까지 달력에 채워져요. 파일은 <b>이 폰 안에서만</b> 처리되고 어디에도 전송되지 않아요. 정보 버튼(ⓘ)에서 <b>달력 배경</b>(달력 워터마크 · 없음 · 내 사진 + 투명도 5~40%)과 <b>피드백 · 개선 건의</b>를 열 수 있어요.</p>
 
     <section class="upcoming" aria-label="다가오는 근무">
       <h2>다가오는 근무</h2>
@@ -694,13 +689,13 @@ button { color: inherit; }
 
 <script>
 /* ════════════════════════════════════════════════════════════════
-   근무 달력 v1.2.7 Web (PWA) — 100% 클라이언트 사이드 · 개인정보 0%
+   근무 달력 v1.3.6 Web (PWA) — 100% 클라이언트 사이드 · 개인정보 0%
    - 모든 일정·설정은 이 기기 localStorage 에만 저장됩니다.
    - 초기 시드는 한국 법정 공휴일(HOLIDAYS)만 포함합니다.
    ════════════════════════════════════════════════════════════════ */
 
-const APP_VERSION = "v1.2.7 Web";
-const APP_UPDATED = "2026-12-30";
+const APP_VERSION = "v1.3.6 Web";
+const APP_UPDATED = "2026-12-31";
 const APP_DEVELOPER = "맥스 (Max)";
 const APP_USAGE_NOTICE = "비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)";
 
@@ -764,7 +759,7 @@ const BG_MAX_PHOTO_PX = 900;
 const LS_BG_MODE = "wc_bg_mode";
 const LS_BG_OPACITY = "wc_bg_opacity";
 const LS_BG_PHOTO = "wc_bg_photo";
-const BG_WM_BASES = [0.06, 0.12, 0.09];
+const BG_WM_BASES = [0.12, 0.12, 0.12, 0.12, 0.10];
 
 /* ── v1.2.7 피드백 · 개선 건의 (무료 · 무서버) ── */
 const FEEDBACK_CATEGORIES = ["버그 신고", "개선 아이디어", "기타"];
@@ -772,7 +767,7 @@ const FEEDBACK_ISSUE_URL = "https://github.com/maxkim6571/work-calendar-android/
 const FEEDBACK_MAX_CONTENT = 2000;
 const COLOR_PRESETS = [
   /* ── 파스텔 24 ── */
-  { id: "ikea-blue", label: "이케아 블루", bg: "#dbeafe", text: "#1d4ed8", solid: "#2563eb", vivid: false },
+  { id: "soft-blue", label: "소프트 블루", bg: "#dbeafe", text: "#1d4ed8", solid: "#2563eb", vivid: false },
   { id: "sky", label: "스카이 블루", bg: "#e0f2fe", text: "#0369a1", solid: "#0284c7", vivid: false },
   { id: "ice", label: "아이스 블루", bg: "#e3f4fb", text: "#0b6ba8", solid: "#3b9fd8", vivid: false },
   { id: "indigo", label: "인디고", bg: "#e0e7ff", text: "#4338ca", solid: "#4f46e5", vivid: false },
@@ -798,13 +793,13 @@ const COLOR_PRESETS = [
   { id: "mocha", label: "모카", bg: "#eadbce", text: "#6b4226", solid: "#8b5e3c", vivid: false },
   /* ── 비비드 · 진한 색 16 ── */
   { id: "v-navy", label: "네이비", bg: "#1e3a8a", text: "#ffffff", solid: "#172e6e", vivid: true },
-  { id: "v-ikea-blue", label: "이케아 딥 블루", bg: "#0058ab", text: "#ffffff", solid: "#004a91", vivid: true },
+  { id: "v-deep-blue", label: "딥 블루", bg: "#0058ab", text: "#ffffff", solid: "#004a91", vivid: true },
   { id: "v-royal-blue", label: "로얄 블루", bg: "#2563eb", text: "#ffffff", solid: "#1d4ed8", vivid: true },
   { id: "v-sky", label: "비비드 스카이", bg: "#0284c7", text: "#ffffff", solid: "#0369a1", vivid: true },
   { id: "v-teal", label: "딥 티얼", bg: "#0f766e", text: "#ffffff", solid: "#115e59", vivid: true },
   { id: "v-emerald", label: "딥 에메랄드", bg: "#047857", text: "#ffffff", solid: "#065f46", vivid: true },
   { id: "v-forest", label: "포레스트 그린", bg: "#15803d", text: "#ffffff", solid: "#166534", vivid: true },
-  { id: "v-ikea-yellow", label: "이케아 옐로", bg: "#fbd914", text: "#111827", solid: "#a16207", vivid: true },
+  { id: "v-bright-yellow", label: "브라이트 옐로", bg: "#fbd914", text: "#111827", solid: "#a16207", vivid: true },
   { id: "v-orange", label: "선명한 오렌지", bg: "#c2410c", text: "#ffffff", solid: "#9a3412", vivid: true },
   { id: "v-crimson", label: "크림슨 레드", bg: "#dc2626", text: "#ffffff", solid: "#b91c1c", vivid: true },
   { id: "v-magenta", label: "핫마젠타", bg: "#db2777", text: "#ffffff", solid: "#be185d", vivid: true },
@@ -814,7 +809,7 @@ const COLOR_PRESETS = [
   { id: "v-slate", label: "슬레이트 다크", bg: "#334155", text: "#ffffff", solid: "#1e293b", vivid: true },
   { id: "v-charcoal", label: "차콜 블랙", bg: "#111827", text: "#ffffff", solid: "#0b1220", vivid: true }
 ];
-const DEFAULT_PRESET_ID = { P2: "ikea-blue", FLOOR1: "apricot", BACKROOM: "teal", OVERTIME: "indigo", WORK: "lavender", SPECIAL: "hotpink", OFF: "coolgray", LEAVE: "emerald", SICK: "rose" };
+const DEFAULT_PRESET_ID = { P2: "soft-blue", FLOOR1: "apricot", BACKROOM: "teal", OVERTIME: "indigo", WORK: "lavender", SPECIAL: "hotpink", OFF: "coolgray", LEAVE: "emerald", SICK: "rose" };
 
 const TASK_COLOR = { "엘베": "#2563eb", "팔타": "#0f766e", "피킹": "#d97706", "체킹": "#0f766e", "패킹": "#14b8a6", "미팅": "#b45309", "휴게": "#94a3b8", "DD": "#7c3aed", "롤테": "#db2777", "상하차": "#475569" };
 const TASK_CAT = { "체킹": "백룸근무", "패킹": "백룸근무", "체패킹": "백룸근무", "피킹": "1층근무", "엘베": "TPR근무", "팔타": "TPR근무", "DD": "TPR근무", "롤테": "TPR근무", "상하차": "TPR근무" };
@@ -1127,7 +1122,7 @@ function isMeName(name, myName) {
   return me !== "" && n.includes(me);
 }
 
-/* ── 연차 설정 · 이케아 공식 연차 규정 ── */
+/* ── 연차 설정 · 공식 연차 규정 ── */
 function getLeaveSettings() {
   const fwRaw = localStorage.getItem("wc_first_work_date");
   const firstWorkDate = (fwRaw && /^\d{4}-\d{2}-\d{2}$/.test(fwRaw)) ? fwRaw : DEFAULT_FIRST_WORK_DATE;
@@ -1220,7 +1215,7 @@ function nextWorkShift() {
 /* ── v1.2.7 달력 배경 설정 도우미 (순수 함수) ── */
 function normalizeBgMode(mode) {
   const m = String(mode || "").trim().toLowerCase();
-  return (m === "none" || m === "photo") ? m : "ikea";
+  return (m === "none" || m === "photo") ? m : "pattern";
 }
 function clampBgOpacity(v) {
   if (v === null || v === undefined || v === "") return BG_DEFAULT_OPACITY;
@@ -1239,11 +1234,11 @@ function bgPhotoAlpha(opacity) {
   return clampBgOpacity(opacity) / 100;
 }
 function getBgSettings() {
-  let mode = normalizeBgMode(typeof localStorage !== "undefined" ? localStorage.getItem(LS_BG_MODE) : "ikea");
+  let mode = normalizeBgMode(typeof localStorage !== "undefined" ? localStorage.getItem(LS_BG_MODE) : "pattern");
   const rawOp = typeof localStorage !== "undefined" ? localStorage.getItem(LS_BG_OPACITY) : null;
   const opacity = (rawOp == null || rawOp === "") ? defaultBgOpacityFor(mode) : clampBgOpacity(rawOp);
   const photo = (typeof localStorage !== "undefined" ? localStorage.getItem(LS_BG_PHOTO) : "") || "";
-  if (mode === "photo" && !photo) mode = "ikea";
+  if (mode === "photo" && !photo) mode = "pattern";
   return { mode, opacity, photo };
 }
 function setBgMode(mode) { localStorage.setItem(LS_BG_MODE, normalizeBgMode(mode)); }
@@ -1254,7 +1249,7 @@ function setBgPhoto(dataUrl) {
 }
 function resetBgPhoto() {
   localStorage.removeItem(LS_BG_PHOTO);
-  setBgMode("ikea");
+  setBgMode("pattern");
   setBgOpacity(BG_DEFAULT_OPACITY);
 }
 function applyCalendarBackground() {
@@ -2527,7 +2522,7 @@ function openLeaveModal() {
     return r && (r.type === "연차" || r.type === "병가" || leaveHoursOf(r) > 0);
   });
 
-  let intro = `연차는 1일 = 8시간 기준이에요. 1년 미만은 한 달 개근할 때마다 월차 1일씩 자동으로 발생하고(최대 11일), 1년 이상이 되면 이케아코리아 규정대로 1년차 연 20일부터 시작해 매 2년마다 1일씩 늘어나요(최대 25일 · 3년차 21일 · 5년차 22일 · 7년차 23일 · 9년차 24일 · 11년차 25일). 병가는 1년에 ${s.sickAllowance}일이에요. 날짜를 눌러 구분을 연차·병가로 바꾸거나 시간단위 연차(1~8시간)·시간대·연장근무를 넣으면 사용 내역에 바로 반영돼요.`;
+  let intro = `연차는 1일 = 8시간 기준이에요. 1년 미만은 한 달 개근할 때마다 월차 1일씩 자동으로 발생하고(최대 11일), 1년 이상이 되면 회사 규정대로 1년차 연 20일부터 시작해 매 2년마다 1일씩 늘어나요(최대 25일 · 3년차 21일 · 5년차 22일 · 7년차 23일 · 9년차 24일 · 11년차 25일). 병가는 1년에 ${s.sickAllowance}일이에요. 날짜를 눌러 구분을 연차·병가로 바꾸거나 시간단위 연차(1~8시간)·시간대·연장근무를 넣으면 사용 내역에 바로 반영돼요.`;
 
   let box = "";
   if (!s.firstWorkDate) {
@@ -2690,10 +2685,19 @@ function openMyNameModal() {
 /* ── 정보 · 업데이트 내역 모달 ── */
 const APP_CHANGELOG = [
   {
+    version: "1.3.6 Web", date: "2026-12-31", title: "브랜드 마크 · 로고 · 문구 전체 제거 (파랑·노랑 배색 유지)",
+    items: [
+      "🧹 헤더 간판 배지와 간판 모양 배경 워터마크를 제거했습니다 — 파랑·노랑 배색과 기능은 그대로",
+      "🖼 배경 워터마크는 브랜드 표시가 없는 달력 모양 워터마크로 바뀌었습니다 (기존 설정은 자동으로 이어짐)",
+      "📱 홈 화면 아이콘(180·192·512)을 범용 달력 아이콘(파란 배경 + 흰 달력 + 노랑 머리띠 + 파랑 체크)으로 교체",
+      "🏷 색상 프리셋 이름 정리: 소프트 블루 · 딥 블루 · 브라이트 옐로"
+    ]
+  },
+  {
     version: "1.2.7 Web", date: "2026-12-30", title: "사용 방법 접기 · 달력 배경 · 날짜별 메모 · 피드백",
     items: [
       "📖 사용 방법 기본 접힘 1줄 토글 — 「사용 방법 보기 ▾」를 누르면 펼쳐집니다",
-      "🖼 달력 배경 설정: IKEA 워터마크 · 없음(순백) · 내 사진 선택 + 투명도 5~40% (사진은 기기 안에서만 최대 900px JPEG로 저장 · 서버 전송 0%)",
+      "🖼 달력 배경 설정: 달력 워터마크 · 없음(순백) · 내 사진 선택 + 투명도 5~40% (사진은 기기 안에서만 최대 900px JPEG로 저장 · 서버 전송 0%)",
       "📝 날짜별 메모장: 날짜 상세 4번째 「메모」 탭 — 달력 주황 점 · 오늘/다가오는 근무 1줄 요약 · 엑셀/.ics/JSON 가져오기에서도 보존",
       "💬 피드백 · 개선 건의: 버그 신고 / 개선 아이디어 / 기타 — GitHub Issues로 보내기 또는 카톡용 복사",
       "📶 오프라인 지원 · 모든 일정·설정은 이 브라우저(localStorage) 안에만 저장"
@@ -2723,8 +2727,8 @@ const APP_CHANGELOG = [
     items: ["구분별 색상 프리셋과 표시 이름 변경", "바텀시트 스크롤 닫힘 수정"]
   },
   {
-    version: "1.2.2", date: "2026-12-30", title: "이케아 공식 연차 규정 · IKEA 간판 · 워터마크",
-    items: ["1년 미만 월차 최대 11일 · 1년차 연 20일 · 매 2년마다 +1일 · 최대 25일", "IKEA 간판 배지와 달력 워터마크"]
+    version: "1.2.2", date: "2026-12-30", title: "공식 연차 규정 · 파랑·노랑 아이콘 · 달력 워터마크",
+    items: ["1년 미만 월차 최대 11일 · 1년차 연 20일 · 매 2년마다 +1일 · 최대 25일", "달력 배경 워터마크"]
   },
   {
     version: "1.2.1", date: "2026-12-30", title: "달력 가로 스와이프 세로 흔들림 수정",
@@ -2793,17 +2797,17 @@ function renderBgModal() {
     <button class="close-btn" type="button" data-close aria-label="닫기">✕</button>
   </div>
   <div class="bg-chips" role="group" aria-label="달력 배경 선택">
-    <button class="bg-chip${s.mode === "ikea" ? " on" : ""}" type="button" data-bgmode="ikea" aria-pressed="${s.mode === "ikea"}">IKEA 워터마크</button>
+    <button class="bg-chip${s.mode === "pattern" ? " on" : ""}" type="button" data-bgmode="pattern" aria-pressed="${s.mode === "pattern"}">달력 워터마크</button>
     <button class="bg-chip${s.mode === "none" ? " on" : ""}" type="button" data-bgmode="none" aria-pressed="${s.mode === "none"}">없음 (순백)</button>
     <label class="bg-chip file${s.mode === "photo" ? " on" : ""}">${hasPhoto ? "내 사진 변경" : "내 사진 선택"}<input type="file" id="bg-photo-input" accept="image/*" aria-label="내 사진 선택"></label>
   </div>
-  ${hasPhoto ? `<div class="row-btns" style="margin-top:8px;"><button class="btn-panel" type="button" id="bg-photo-del">사진 삭제 · IKEA 워터마크로 되돌리기</button></div>` : ""}
+  ${hasPhoto ? `<div class="row-btns" style="margin-top:8px;"><button class="btn-panel" type="button" id="bg-photo-del">사진 삭제 · 달력 워터마크로 되돌리기</button></div>` : ""}
   <div class="bg-slider-row">
     <span>투명도</span>
     <input type="range" id="bg-opacity" min="${BG_MIN_OPACITY}" max="${BG_MAX_OPACITY}" step="1" value="${s.opacity}" aria-label="배경 투명도 5~40%">
     <b id="bg-opacity-val">${s.opacity}%</b>
   </div>
-  <p class="hint">투명도 5% ~ 40%. 기본은 IKEA 워터마크 10%이고, 내 사진을 선택하면 15%로 맞춰져요. 사진은 이 브라우저 안에서만 최대 ${BG_MAX_PHOTO_PX}px JPEG로 줄여 저장되고 어디에도 전송되지 않아요.</p>
+  <p class="hint">투명도 5% ~ 40%. 기본은 달력 워터마크 10%이고, 내 사진을 선택하면 15%로 맞춰져요. 사진은 이 브라우저 안에서만 최대 ${BG_MAX_PHOTO_PX}px JPEG로 줄여 저장되고 어디에도 전송되지 않아요.</p>
   <div class="row-btns"><button class="btn-navy flex1" type="button" data-close>닫기</button></div>`);
 
   document.querySelectorAll("[data-bgmode]").forEach(el => {
@@ -2828,7 +2832,7 @@ function renderBgModal() {
     resetBgPhoto();
     applyCalendarBackground();
     renderBgModal();
-    toast("내 사진을 삭제하고 IKEA 워터마크로 되돌렸어요.");
+    toast("내 사진을 삭제하고 달력 워터마크로 되돌렸어요.");
   });
   const fi = document.getElementById("bg-photo-input");
   if (fi) fi.addEventListener("change", () => {
