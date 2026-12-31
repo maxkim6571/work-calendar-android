@@ -84,6 +84,8 @@ class MainActivity : AppCompatActivity() {
     private var commutePreviewPlayer: CommuteAlarmSoundPlayer? = null
     private var commutePreviewing = false
     private var pendingCommutePermissionReturn = false
+    // v1.3.1: 위젯 탭으로 앱에 진입할 때 열려 있던 AlertDialog 도 함께 닫기 위해 마지막 다이얼로그를 기억합니다.
+    private var activeAlertDialog: AlertDialog? = null
 
     private var touchDownX = 0f
     private var touchDownY = 0f
@@ -181,12 +183,109 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         renderAll()
         handleShareIntent(intent)
+        // v1.3.1: 위젯(월간 달력 · 오늘 태스크 · 연차·병가)을 눌러 들어오면 오늘 월·오늘 포커스·스크롤 맨 위로 엽니다.
+        // (새로 시작한 액티비티가 아니면 이미 있던 intent 의 extra 로 다시 초기화하지 않도록 소비합니다.)
+        val openToday = CalendarEntryLogic.isOpenTodayCalendarRequest(
+            intent?.getBooleanExtra(CalendarEntryLogic.EXTRA_OPEN_TODAY_CALENDAR, false)
+        )
+        intent?.removeExtra(CalendarEntryLogic.EXTRA_OPEN_TODAY_CALENDAR)
+        if (openToday) {
+            resetToTodayCalendar()
+        } else if (savedInstanceState == null) {
+            // 일반 앱 진입(런처 · 최근 앱)도 어중간하게 스크롤된 상태가 아니라 맨 위에서 시작합니다.
+            resetScrollToTop()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // v1.3.1: 위젯 탭 → 이미 열려 있던 앱으로 들어오면 시트를 닫고 오늘 월·오늘 날짜·맨 위로 초기화합니다.
+        val openToday = CalendarEntryLogic.isOpenTodayCalendarRequest(
+            intent.getBooleanExtra(CalendarEntryLogic.EXTRA_OPEN_TODAY_CALENDAR, false)
+        )
+        intent.removeExtra(CalendarEntryLogic.EXTRA_OPEN_TODAY_CALENDAR)
+        if (openToday) resetToTodayCalendar()
         handleShareIntent(intent)
+    }
+
+    /**
+     * v1.3.1: 위젯 진입 · 오늘로 열기 — 열려 있던 시트/다이얼로그를 닫고
+     * 현재 월을 실제 오늘의 달로, 오늘 포커스를 실제 오늘로 맞춘 뒤 스크롤을 맨 위로 되돌립니다.
+     */
+    private fun resetToTodayCalendar() {
+        dismissOpenSheets()
+        val state = CalendarEntryLogic.todayState(LocalDate.now())
+        today = state.today
+        viewYear = state.viewYear
+        viewMonth = state.viewMonth
+        renderAll()
+        resetScrollToTop()
+    }
+
+    /** v1.3.1: 열려 있는 바텀시트(설정 · 상세 · 피드백 · 메모 · 가져오기 등)와 다이얼로그를 모두 닫습니다. */
+    private fun dismissOpenSheets() {
+        try {
+            currentSheet?.dismiss()
+        } catch (_: Exception) {
+        }
+        try {
+            settingsDialogRef?.dismiss()
+        } catch (_: Exception) {
+        }
+        try {
+            activeAlertDialog?.dismiss()
+        } catch (_: Exception) {
+        }
+        currentSheet = null
+        settingsDialogRef = null
+        settingsRootRef = null
+        activeAlertDialog = null
+    }
+
+    /** v1.3.1: 바깥 ScrollView 를 맨 위(달력 헤더부터)로 되돌립니다. 레이아웃 직후에도 한 번 더 보정합니다. */
+    private fun resetScrollToTop() {
+        val scroll = rootScroll ?: return
+        scroll.scrollTo(0, 0)
+        scroll.post { scroll.scrollTo(0, 0) }
+    }
+
+    /**
+     * v1.3.1: 한 화면 핏 — 지금 화면(뷰포트) 높이와 달력 격자 위쪽(오늘 요약 + 월 이동 + 요일 헤더) 높이를 재서
+     * 달력 격자에 실제로 쓸 수 있는 높이를 CalendarGridView 에 알려 줍니다.
+     */
+    private fun scheduleCalendarFit() {
+        val scroll = rootScroll ?: return
+        scroll.post { fitCalendarToScreen() }
+    }
+
+    private fun fitCalendarToScreen() {
+        val scroll = rootScroll ?: return
+        val viewport = scroll.height
+        if (viewport <= 0 || !::calendarGrid.isInitialized) return
+        val locScroll = IntArray(2)
+        val locGrid = IntArray(2)
+        scroll.getLocationInWindow(locScroll)
+        calendarGrid.getLocationInWindow(locGrid)
+        // 스크롤 위치와 무관한 '내용 좌표'에서의 달력 격자 윗면 위치
+        val gridTopInContent = (locGrid[1] - locScroll[1]) + scroll.scrollY
+        // 달력 카드 아래 패딩까지 보일 여유(10dp)를 남기고 나머지를 달력 높이로
+        val available = viewport - gridTopInContent - dp(10)
+        if (available > 0) calendarGrid.setAvailableHeight(available)
+    }
+
+    /** v1.3.1: AlertDialog.Builder 로 띄운 다이얼로그도 기억해 위젯 진입 시 닫을 수 있게 합니다. */
+    private fun AlertDialog.Builder.showTracked(): AlertDialog {
+        val dlg = create()
+        trackAlertDialog(dlg)
+        dlg.show()
+        return dlg
+    }
+
+    private fun trackAlertDialog(dlg: AlertDialog): AlertDialog {
+        activeAlertDialog = dlg
+        dlg.setOnDismissListener { if (activeAlertDialog === dlg) activeAlertDialog = null }
+        return dlg
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -197,11 +296,15 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val now = LocalDate.now()
-        if (now != today) {
-            today = now
-            viewYear = now.year
-            viewMonth = now.monthValue
+        // v1.3.1: 자정 경계 — 들고 있던 today 캐시가 실제 오늘과 다르면 오늘 월·오늘 포커스로 다시 맞추고
+        //          (백그라운드에 있는 동안 날짜가 바뀌어 오늘 강조가 전날에 머무는 문제 방지) 맨 위로 되돌립니다.
+        val boundary = CalendarEntryLogic.refreshOnDateBoundary(today, now)
+        if (boundary != null) {
+            today = boundary.today
+            viewYear = boundary.viewYear
+            viewMonth = boundary.viewMonth
             renderAll()
+            resetScrollToTop()
         } else {
             renderRefreshStatus()
         }
@@ -448,6 +551,8 @@ class MainActivity : AppCompatActivity() {
         renderLeaveSection()
         renderUpcoming()
         renderRefreshStatus()
+        // v1.3.1: 헤더·월 이동·요일 헤더 높이를 잰 뒤 달력 셀 높이를 한 화면에 맞춥니다.
+        scheduleCalendarFit()
     }
 
     /** v1.2.7: 저장된 달력 배경 설정(모드 · 투명도 · 내 사진)을 달력 격자에 반영합니다. */
@@ -733,6 +838,7 @@ class MainActivity : AppCompatActivity() {
         viewYear = today.year
         viewMonth = today.monthValue
         renderAll()
+        resetScrollToTop()
     }
 
     private fun onRefreshClicked() {
@@ -2134,7 +2240,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("취소", null)
-            .show()
+            .showTracked()
     }
 
     // ── 동료 상세 ──
@@ -3339,7 +3445,7 @@ class MainActivity : AppCompatActivity() {
                         val r = settingsRootRef
                         if (d != null && r != null && d.isShowing) renderSettingsContent(d, r)
                     }
-                    .show()
+                    .showTracked()
             },
             lpMatch().apply { topMargin = dp(8) }
         )
@@ -4223,7 +4329,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(title)
             .setMessage(message)
             .setPositiveButton("확인", null)
-            .show()
+            .showTracked()
     }
 
     private fun showUpdateAvailableDialog(rel: AppUpdater.ReleaseInfo) {
@@ -4243,7 +4349,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        builder.show()
+        builder.showTracked()
     }
 
     private fun startApkDownload(rel: AppUpdater.ReleaseInfo) {
@@ -4264,6 +4370,7 @@ class MainActivity : AppCompatActivity() {
             .setView(box)
             .setCancelable(false)
             .create()
+        trackAlertDialog(dlg)
         dlg.show()
         Thread {
             try {
@@ -4307,7 +4414,7 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("설정 열기") { _, _ ->
                     AppUpdater.openInstallPermissionSettings(this)
                 }
-                .show()
+                .showTracked()
         } else {
             pendingInstallApk = null
             try {
@@ -4392,7 +4499,7 @@ class MainActivity : AppCompatActivity() {
                 if (url.isBlank()) toast("링크를 붙여넣어 주세요.")
                 else importFromUrl(url)
             }
-            .show()
+            .showTracked()
     }
 
     /** 백그라운드에서 링크 다운로드 → 엑셀/JSON 파싱 → 저장소 병합 → UI·위젯 갱신 */
@@ -4576,7 +4683,7 @@ class MainActivity : AppCompatActivity() {
                         .setTitle("가져오기 실패")
                         .setMessage(msg)
                         .setPositiveButton("확인", null)
-                        .show()
+                        .showTracked()
                 }
             }
         }.start()
@@ -4631,7 +4738,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(title)
             .setMessage(message)
             .setPositiveButton("확인", null)
-            .show()
+            .showTracked()
     }
 
     companion object {

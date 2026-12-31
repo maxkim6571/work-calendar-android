@@ -43,6 +43,9 @@ class CalendarGridView @JvmOverloads constructor(
     private val cellPad = dp(5f)
     private var cellHeightPx = dp(88f)
     private var rows = 5
+    // v1.3.1: MainActivity가 화면(뷰포트)에서 달력 격자에 쓸 수 있는 실제 높이(px)를 넘겨줍니다.
+    // 0이면 예전처럼 화면 높이에서 대략 치수를 빼는 방식으로 계산합니다.
+    private var availableHeightPx: Int = 0
     private val cellRects = ArrayList<RectF>()
     private val cellDates = ArrayList<String>()
 
@@ -84,6 +87,20 @@ class CalendarGridView @JvmOverloads constructor(
         isFocusable = true
     }
 
+    /**
+     * v1.3.1: 한 화면 핏(fit-to-screen) — 화면 안에서 달력 격자에 쓸 수 있는 높이를 알려 줍니다.
+     * 주 수(4·5·6주)에 맞춰 셀 높이를 다시 계산해 화면 밖으로 잘리지 않게 합니다.
+     */
+    fun setAvailableHeight(px: Int) {
+        if (px <= 0) return
+        if (Math.abs(px - availableHeightPx) <= 1) return
+        availableHeightPx = px
+        computeGeometry()
+        if (width > 0) buildCells(width)
+        requestLayout()
+        invalidate()
+    }
+
     fun setData(
         year: Int,
         month: Int,
@@ -109,9 +126,16 @@ class CalendarGridView @JvmOverloads constructor(
         val startDow = first.dayOfWeek.value % 7
         val len = first.lengthOfMonth()
         rows = ceil((startDow + len) / 7.0).toInt()
-        val screenHdp = resources.displayMetrics.heightPixels / density
-        val ideal = (screenHdp - 170f) / rows
-        cellHeightPx = dp(ideal.coerceIn(84f, 112f))
+        val minPx = dp(MIN_CELL_HEIGHT_DP)
+        val maxPx = dp(MAX_CELL_HEIGHT_DP)
+        cellHeightPx = if (availableHeightPx > 0) {
+            // v1.3.1: 실제 뷰포트 높이 기준 — 5주/6주 모두 월 헤더 + 달력 한 달이 한 화면에 들어오게
+            CalendarEntryLogic.fitCellHeightPx(availableHeightPx, rows, gapPx, minPx.toInt(), maxPx.toInt()).toFloat()
+        } else {
+            val screenHdp = resources.displayMetrics.heightPixels / density
+            val ideal = (screenHdp - 250f) / rows
+            dp(ideal.coerceIn(MIN_CELL_HEIGHT_DP, MAX_CELL_HEIGHT_DP))
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -175,23 +199,18 @@ class CalendarGridView @JvmOverloads constructor(
         val alpha = if (inMonth) 255 else (255 * 0.38f).toInt()
         val radius = dp(12f)
 
-        // 오늘: 연한 파란 배경 + 진한 네이비 테두리(+옅은 바깥 링)
+        // 오늘: 연한 파란 배경 + v1.3.1 IKEA 블루(#0058AB) 2.5dp 굵은 테두리
+        //  → 사진·워터마크·커스텀 색 배경 위에서도 "오늘"이 한눈에 띄게 합니다.
         if (isToday) {
             paint.style = Paint.Style.FILL
             paint.color = WcColors.TODAY_BG
             canvas.drawRoundRect(rect, radius, radius, paint)
 
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = dp(3f)
-            paint.color = Color.argb(56, 18, 58, 109)
-            val outer = RectF(rect)
-            outer.inset(-dp(1.5f), -dp(1.5f))
-            canvas.drawRoundRect(outer, radius + dp(1.5f), radius + dp(1.5f), paint)
-
-            paint.strokeWidth = dp(3.5f)
-            paint.color = WcColors.NAVY
+            paint.strokeWidth = dp(2.5f)
+            paint.color = WcColors.IKEA_BLUE
             val inner = RectF(rect)
-            inner.inset(dp(1.75f), dp(1.75f))
+            inner.inset(dp(1.25f), dp(1.25f))
             canvas.drawRoundRect(inner, radius, radius, paint)
         } else {
             paint.style = Paint.Style.STROKE
@@ -204,8 +223,10 @@ class CalendarGridView @JvmOverloads constructor(
 
         val left = rect.left + cellPad
         val right = rect.right - cellPad
-        val dateTop = rect.top + dp(4f)
-        val dateRowH = dp(20f)
+        // v1.3.1: 6주/작은 화면에서도 셀이 한 화면에 들어오도록 셀이 낮으면 날짜·공휴일 줄을 살짝 줄입니다.
+        val compact = cellHeightPx < dp(98f)
+        val dateTop = rect.top + dp(if (compact) 3f else 4f)
+        val dateRowH = dp(if (compact) 19f else 20f)
         val dow = if (date != null) WorkCalendarLogic.dowIndex(date) else 0
 
         // 날짜 숫자
@@ -214,32 +235,53 @@ class CalendarGridView @JvmOverloads constructor(
             dow == 6 -> WcColors.SAT
             else -> WcColors.TEXT
         }
-        textPaint.typeface = boldTypeface
-        textPaint.color = withAlpha(numColor, alpha)
-        textPaint.textSize = dp(15f)
         val dayNum = date?.dayOfMonth?.toString() ?: ""
         val dateCy = dateTop + dateRowH / 2f
-        drawCenteredIn(canvas, dayNum, left + textPaint.measureText(dayNum) / 2f, dateCy, textPaint)
+        textPaint.typeface = boldTypeface
+        textPaint.textSize = dp(15f)
         val numW = textPaint.measureText(dayNum)
+        var dateRowEndX = left + numW
 
         if (isToday) {
-            val pillText = "오늘"
-            textPaint.textSize = dp(9f)
-            val tw = textPaint.measureText(pillText)
-            val pw = tw + dp(4f)
-            val ph = dp(12f)
-            val pillLeft = left + numW + dp(2f)
-            val pillRect = RectF(
-                pillLeft,
-                dateTop + (dateRowH - ph) / 2f,
-                pillLeft + pw,
-                dateTop + (dateRowH + ph) / 2f
+            // v1.3.1: 오늘 숫자는 IKEA 블루 둥근 배지 위에 흰색 반전 숫자로 표시합니다.
+            val badgePadX = dp(1.2f)
+            val badgeRect = RectF(
+                left,
+                dateCy - dateRowH / 2f,
+                left + numW + badgePadX * 2f,
+                dateCy + dateRowH / 2f
             )
             paint.style = Paint.Style.FILL
-            paint.color = WcColors.NAVY
-            canvas.drawRoundRect(pillRect, ph / 2f, ph / 2f, paint)
+            paint.color = WcColors.IKEA_BLUE
+            canvas.drawRoundRect(badgeRect, dp(6f), dp(6f), paint)
             textPaint.color = Color.WHITE
-            drawCenteredIn(canvas, pillText, pillRect.centerX(), pillRect.centerY(), textPaint)
+            drawCenteredIn(canvas, dayNum, badgeRect.centerX(), dateCy, textPaint)
+            dateRowEndX = badgeRect.right
+
+            // "오늘" 배지: IKEA 옐로 필 + IKEA 블루 글자. 자리가 모자라면 글자를 줄이고 그래도 안 되면 생략.
+            val pillText = "오늘"
+            var pillSize = dp(9f)
+            while (pillSize >= dp(7f)) {
+                textPaint.textSize = pillSize
+                val tw = textPaint.measureText(pillText)
+                val pw = tw + dp(3.2f)
+                val ph = min(dateRowH, pillSize + dp(4f))
+                val pillLeft = badgeRect.right + dp(1f)
+                if (pillLeft + pw <= right + dp(0.5f)) {
+                    val pillRect = RectF(pillLeft, dateCy - ph / 2f, pillLeft + pw, dateCy + ph / 2f)
+                    paint.style = Paint.Style.FILL
+                    paint.color = WcColors.IKEA_YELLOW
+                    canvas.drawRoundRect(pillRect, ph / 2f, ph / 2f, paint)
+                    textPaint.color = WcColors.IKEA_BLUE
+                    drawCenteredIn(canvas, pillText, pillRect.centerX(), pillRect.centerY(), textPaint)
+                    dateRowEndX = pillRect.right
+                    break
+                }
+                pillSize -= dp(0.5f)
+            }
+        } else {
+            textPaint.color = withAlpha(numColor, alpha)
+            drawCenteredIn(canvas, dayNum, left + numW / 2f, dateCy, textPaint)
         }
 
         // v1.2.6: 날짜 줄 오른쪽에 부분 연차(연3h) · 연장근무(+2h) 작은 마커
@@ -254,7 +296,7 @@ class CalendarGridView @JvmOverloads constructor(
             }
             if (markers.isNotEmpty()) {
                 var mx = right - dp(1f)
-                val minX = left + numW + dp(2f) + if (isToday) dp(18f) else 0f
+                val minX = dateRowEndX + dp(2f)
                 for ((mText, mColor) in markers.reversed()) {
                     textPaint.typeface = boldTypeface
                     textPaint.color = withAlpha(mColor, alpha)
@@ -271,11 +313,11 @@ class CalendarGridView @JvmOverloads constructor(
 
         // 공휴일 이름(빨강)
         val holTop = dateTop + dateRowH
-        val holRowH = dp(15f)
+        val holRowH = dp(if (compact) 13f else 15f)
         if (!holiday.isNullOrBlank()) {
             textPaint.typeface = boldTypeface
             textPaint.color = withAlpha(WcColors.SUN, alpha)
-            textPaint.textSize = fitSize(holiday, dp(10f), dp(7f), right - left)
+            textPaint.textSize = fitSize(holiday, dp(if (compact) 9f else 10f), dp(7f), right - left)
             drawCenteredIn(canvas, holiday, left + textPaint.measureText(holiday) / 2f, holTop + holRowH / 2f, textPaint)
         }
 
@@ -301,14 +343,25 @@ class CalendarGridView @JvmOverloads constructor(
             val isLeave = dayInfo.type == "연차" || dayInfo.type == "병가"
 
             if (hasTime) {
+                // v1.3.1: 셀 높이가 낮아져도 세 줄(구분 · 시작 · 종료)이 겹치거나 잘리지 않도록
+                //          줄 높이를 더한 뒤 남는 만큼만 간격으로 나눠 블록 가운데에 배치합니다.
                 val endText = "~" + parts[1]
-                val labelSize = min(dp(11.5f), availH * 0.30f)
-                textPaint.textSize = fitSize(typeLabel, labelSize, dp(6.5f), innerW)
-                drawCenteredIn(canvas, typeLabel, block.centerX(), block.top + availH * 0.32f, textPaint)
-                val timeSize = min(dp(10f), availH * 0.24f)
-                textPaint.textSize = fitSize(endText, timeSize, dp(6f), innerW)
-                drawCenteredIn(canvas, parts[0], block.centerX(), block.top + availH * 0.61f, textPaint)
-                drawCenteredIn(canvas, endText, block.centerX(), block.top + availH * 0.84f, textPaint)
+                val labelPx = min(dp(11.5f), availH * 0.30f).coerceAtLeast(dp(6f))
+                val timePx = min(dp(10f), availH * 0.24f).coerceAtLeast(dp(5f))
+                val labelSize = fitSize(typeLabel, labelPx, dp(5f), innerW)
+                val startSize = fitSize(parts[0], timePx, dp(4.5f), innerW)
+                val endSize = fitSize(endText, timePx, dp(4.5f), innerW)
+                val lineH = labelSize + startSize + endSize
+                val gap = ((availH - lineH) / 3f).coerceIn(dp(0.3f), dp(5f))
+                var y = block.centerY() - (lineH + gap * 2f) / 2f
+                textPaint.textSize = labelSize
+                drawCenteredIn(canvas, typeLabel, block.centerX(), y + labelSize / 2f, textPaint)
+                y += labelSize + gap
+                textPaint.textSize = startSize
+                drawCenteredIn(canvas, parts[0], block.centerX(), y + startSize / 2f, textPaint)
+                y += startSize + gap
+                textPaint.textSize = endSize
+                drawCenteredIn(canvas, endText, block.centerX(), y + endSize / 2f, textPaint)
             } else if (isLeave) {
                 // v1.2.6: 연차 + leaveHours < 8이면 "하루종일" 대신 "4h"처럼 작고 또렷하게 표시
                 val lh = WorkCalendarLogic.leaveHoursOf(dayInfo)
@@ -383,6 +436,10 @@ class CalendarGridView @JvmOverloads constructor(
     companion object {
         /** v1.2.7 메모 마커 색 (주황) */
         const val MEMO_DOT_COLOR: Int = 0xFFF59E0B.toInt()
+
+        /** v1.3.1 한 화면 핏 셀 높이 범위(dp) — 최대는 기존 v1.2.x 값 유지, 최소는 3줄 글자가 읽히는 하한 */
+        const val MIN_CELL_HEIGHT_DP: Float = 76f
+        const val MAX_CELL_HEIGHT_DP: Float = 112f
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

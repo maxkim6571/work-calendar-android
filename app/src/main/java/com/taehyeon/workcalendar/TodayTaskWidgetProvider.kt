@@ -83,12 +83,18 @@ class TodayTaskWidgetProvider : AppWidgetProvider() {
 
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
+                // v1.3.1: 위젯을 누르면 열려 있던 시트를 닫고 오늘 월·오늘 포커스·스크롤 맨 위로 열립니다.
                 val openIntent = Intent(context, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra(CalendarEntryLogic.EXTRA_OPEN_TODAY_CALENDAR, true)
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
                 }
                 views.setOnClickPendingIntent(
                     R.id.widget_today_task_image,
-                    PendingIntent.getActivity(context, appWidgetId, openIntent, flags)
+                    PendingIntent.getActivity(context, appWidgetId + 40000, openIntent, flags)
                 )
 
                 val refreshIntent = Intent(context, TodayTaskWidgetProvider::class.java).apply {

@@ -138,12 +138,13 @@ object WidgetCalendarRenderer {
             val cellRadius = colW * 0.16f
 
             if (isToday) {
+                // v1.3.1: 앱 달력과 같은 톤 — 연한 파란 배경 + IKEA 블루(#0058AB) 굵은 테두리
                 paint.style = Paint.Style.FILL
                 paint.color = WcColors.TODAY_BG
                 canvas.drawRoundRect(rect, cellRadius, cellRadius, paint)
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = density * 2.2f
-                paint.color = WcColors.NAVY
+                paint.strokeWidth = density * 2.4f
+                paint.color = WcColors.IKEA_BLUE
                 val inner = RectF(rect)
                 inner.inset(paint.strokeWidth / 2f, paint.strokeWidth / 2f)
                 canvas.drawRoundRect(inner, cellRadius, cellRadius, paint)
@@ -165,29 +166,55 @@ object WidgetCalendarRenderer {
             }
             val dateSize = minOf(colW * 0.25f, rowH * 0.24f)
             textPaint.typeface = bold
-            textPaint.color = withAlpha(numColor, alpha)
             textPaint.textSize = dateSize
             val dateCy = top + cellPad + dateRowH * 0.42f
             val dayStr = d.dayOfMonth.toString()
-            drawCenteredY(canvas, dayStr, left + cellPad, dateCy, textPaint, false)
             val numW = textPaint.measureText(dayStr)
+            // v1.3.1: 날짜 줄에서 "오늘" 배지까지 쓴 오른쪽 끝 — 오른쪽 부분 연차·연장 마커의 시작 위치
+            var dateRowEndX = left + cellPad + numW + cellPad * 0.4f
 
             if (isToday) {
-                val pillSize = dateSize * 0.62f
-                textPaint.textSize = pillSize
+                // v1.3.1: 오늘 숫자는 IKEA 블루 둥근 배지 위 흰색 반전 숫자로 표시
+                val badgePadX = cellPad * 0.45f
+                val badgeH = minOf(dateRowH, dateSize * 1.5f)
+                val badgeRect = RectF(
+                    left + cellPad,
+                    dateCy - badgeH / 2f,
+                    left + cellPad + numW + badgePadX * 2f,
+                    dateCy + badgeH / 2f
+                )
+                paint.style = Paint.Style.FILL
+                paint.color = WcColors.IKEA_BLUE
+                canvas.drawRoundRect(badgeRect, badgeH * 0.32f, badgeH * 0.32f, paint)
+                textPaint.color = Color.WHITE
+                drawCenteredY(canvas, dayStr, badgeRect.centerX(), dateCy, textPaint, true)
+                dateRowEndX = badgeRect.right + cellPad * 0.4f
+
+                // "오늘" 배지: IKEA 옐로 필 + IKEA 블루 글자 (자리가 모자라면 글자를 줄이고 그래도 안 되면 생략)
                 val pillText = "오늘"
-                val tw = textPaint.measureText(pillText)
-                val pw = tw + cellPad * 0.5f
-                val ph = pillSize * 1.4f
-                val px = left + cellPad + numW + cellPad * 0.35f
-                if (px + pw <= right - cellPad) {
-                    val pr = RectF(px, dateCy - ph / 2f, px + pw, dateCy + ph / 2f)
-                    paint.style = Paint.Style.FILL
-                    paint.color = WcColors.NAVY
-                    canvas.drawRoundRect(pr, ph / 2f, ph / 2f, paint)
-                    textPaint.color = Color.WHITE
-                    drawCenteredY(canvas, pillText, pr.centerX(), pr.centerY(), textPaint, true)
+                var pillSize = dateSize * 0.62f
+                val minPill = dateSize * 0.42f
+                while (pillSize >= minPill) {
+                    textPaint.textSize = pillSize
+                    val tw = textPaint.measureText(pillText)
+                    val pw = tw + cellPad * 0.5f
+                    val ph = pillSize * 1.4f
+                    val px = badgeRect.right + cellPad * 0.3f
+                    if (px + pw <= right - cellPad * 0.3f) {
+                        val pr = RectF(px, dateCy - ph / 2f, px + pw, dateCy + ph / 2f)
+                        paint.style = Paint.Style.FILL
+                        paint.color = WcColors.IKEA_YELLOW
+                        canvas.drawRoundRect(pr, ph / 2f, ph / 2f, paint)
+                        textPaint.color = WcColors.IKEA_BLUE
+                        drawCenteredY(canvas, pillText, pr.centerX(), pr.centerY(), textPaint, true)
+                        dateRowEndX = pr.right + cellPad * 0.4f
+                        break
+                    }
+                    pillSize *= 0.9f
                 }
+            } else {
+                textPaint.color = withAlpha(numColor, alpha)
+                drawCenteredY(canvas, dayStr, left + cellPad, dateCy, textPaint, false)
             }
 
             // v1.2.6: 날짜 줄 오른쪽에 부분 연차(연3h) · 연장근무(+2h) 작은 마커
@@ -202,7 +229,7 @@ object WidgetCalendarRenderer {
                 }
                 if (markers.isNotEmpty()) {
                     var mx = right - cellPad * 0.6f
-                    val minX = left + cellPad + numW + cellPad * 0.4f + if (isToday) colW * 0.42f else 0f
+                    val minX = dateRowEndX
                     val markerSize = minOf(colW * 0.17f, density * 8f)
                     for ((mText, mColor) in markers.reversed()) {
                         textPaint.typeface = bold
