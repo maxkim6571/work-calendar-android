@@ -45,6 +45,8 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -181,6 +183,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         bindViews()
         setupListeners()
+        setupSystemBarInsets()
+        installAutoFitListener()
         renderAll()
         handleShareIntent(intent)
         // v1.3.1: 위젯(월간 달력 · 오늘 태스크 · 연차·병가)을 눌러 들어오면 오늘 월·오늘 포커스·스크롤 맨 위로 엽니다.
@@ -243,16 +247,71 @@ class MainActivity : AppCompatActivity() {
         activeAlertDialog = null
     }
 
-    /** v1.3.1: 바깥 ScrollView 를 맨 위(달력 헤더부터)로 되돌립니다. 레이아웃 직후에도 한 번 더 보정합니다. */
+    /** v1.3.1~v1.3.2: 바깥 ScrollView 를 맨 위(달력 헤더부터)로 되돌립니다. 레이아웃 직후에도 여러 번 보정합니다. */
     private fun resetScrollToTop() {
         val scroll = rootScroll ?: return
         scroll.scrollTo(0, 0)
-        scroll.post { scroll.scrollTo(0, 0) }
+        scroll.post {
+            scroll.scrollTo(0, 0)
+            // v1.3.2: 한 화면 핏으로 달력 높이가 바뀌어 다시 레이아웃된 뒤에도 scrollY = 0 유지
+            scroll.post { scroll.scrollTo(0, 0) }
+        }
+    }
+
+    // ── v1.3.2: Android 15 edge-to-edge 시스템 바 인셋 ──
+
+    /**
+     * v1.3.2: Android 15(API 35)+ 에서는 edge-to-edge 가 강제되어 루트 ScrollView 가 상태바·내비게이션 바
+     * 밑까지 차지합니다. 그대로 두면 (1) 맨 위 제목(오늘 · 날짜 · 요일)이 상태바에 가리고,
+     * (2) 핏 계산이 전체 창 높이를 뷰포트로 써서 마지막 주가 내비게이션 바에 가립니다.
+     * 인셋을 ScrollView 패딩으로 넣어 실제로 보이는 영역을 정확히 맞춥니다.
+     * Android 14 이하에서는 시스템이 이미 창을 인셋 안에 배치하므로 아무것도 하지 않습니다(이중 여백 방지).
+     */
+    private fun setupSystemBarInsets() {
+        val scroll = rootScroll ?: return
+        if (!CalendarEntryLogic.needsManualSystemBarInsets(Build.VERSION.SDK_INT)) return
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            applyScrollInsets(v, bars.left, bars.top, bars.right, bars.bottom)
+            scheduleCalendarFit()
+            insets
+        }
+        ViewCompat.requestApplyInsets(scroll)
+    }
+
+    /** v1.3.2: ScrollView 패딩을 시스템 바 인셋으로 맞춥니다. 값이 바뀌었으면 true. */
+    private fun applyScrollInsets(v: View, left: Int, top: Int, right: Int, bottom: Int): Boolean {
+        if (v.paddingLeft == left && v.paddingTop == top && v.paddingRight == right && v.paddingBottom == bottom) {
+            return false
+        }
+        v.setPadding(left, top, right, bottom)
+        return true
+    }
+
+    /** v1.3.2: 루트 창 인셋으로 ScrollView 패딩을 보정합니다(리스너가 소비된 경우의 안전망). 값이 바뀌었으면 true. */
+    private fun applySystemBarPaddingFromRoot(): Boolean {
+        if (!CalendarEntryLogic.needsManualSystemBarInsets(Build.VERSION.SDK_INT)) return false
+        val scroll = rootScroll ?: return false
+        val root = ViewCompat.getRootWindowInsets(scroll) ?: return false
+        val bars = root.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        return applyScrollInsets(scroll, bars.left, bars.top, bars.right, bars.bottom)
     }
 
     /**
-     * v1.3.1: 한 화면 핏 — 지금 화면(뷰포트) 높이와 달력 격자 위쪽(오늘 요약 + 월 이동 + 요일 헤더) 높이를 재서
-     * 달력 격자에 실제로 쓸 수 있는 높이를 CalendarGridView 에 알려 줍니다.
+     * v1.3.2: 레이아웃이 끝난 뒤(그리고 상단 요약 줄이 늘거나 줄어든 뒤) 항상 달력 셀 높이를 다시 계산합니다.
+     *  - 근무 시작(11:30) 후 '지금 같이 팔타' 줄이 나타나거나 줄 수가 바뀌어도 셀 높이가 즉시 따라 줄어듭니다.
+     *  - CalendarGridView.setAvailableHeight 는 가용 높이가 그대로면 requestLayout 을 하지 않아 루프가 생기지 않습니다.
+     */
+    private fun installAutoFitListener() {
+        val scroll = rootScroll ?: return
+        scroll.viewTreeObserver.addOnGlobalLayoutListener { fitCalendarToScreen() }
+    }
+
+    /**
+     * v1.3.1~v1.3.2: 한 화면 핏 — '실제로 보이는' 뷰포트 높이(ScrollView 높이 − 상태바·내비게이션 바 인셋)와
+     * 달력 격자 위쪽(오늘 요약 + 월 이동 + 요일 헤더) 높이를 재서 달력 격자에 쓸 수 있는 높이를 알려 줍니다.
      */
     private fun scheduleCalendarFit() {
         val scroll = rootScroll ?: return
@@ -261,16 +320,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun fitCalendarToScreen() {
         val scroll = rootScroll ?: return
-        val viewport = scroll.height
-        if (viewport <= 0 || !::calendarGrid.isInitialized) return
+        // v1.3.2: 인셋 패딩이 방금 바뀌었으면 레이아웃은 아직 옛 상태 → 다음 레이아웃 패스(전역 레이아웃 리스너)에서 계산합니다.
+        if (applySystemBarPaddingFromRoot()) return
+        if (!::calendarGrid.isInitialized) return
+        // v1.3.2: 전체 창 높이가 아니라 실제로 보이는 높이(상태바·내비게이션 바 인셋 제외)
+        val viewport = CalendarEntryLogic.visibleViewportHeightPx(scroll.height, scroll.paddingTop, scroll.paddingBottom)
+        if (viewport <= 0) return
         val locScroll = IntArray(2)
         val locGrid = IntArray(2)
         scroll.getLocationInWindow(locScroll)
         calendarGrid.getLocationInWindow(locGrid)
-        // 스크롤 위치와 무관한 '내용 좌표'에서의 달력 격자 윗면 위치
-        val gridTopInContent = (locGrid[1] - locScroll[1]) + scroll.scrollY
-        // 달력 카드 아래 패딩까지 보일 여유(10dp)를 남기고 나머지를 달력 높이로
-        val available = viewport - gridTopInContent - dp(10)
+        // 스크롤 위치와 무관한 '내용 좌표'에서의 달력 격자 윗면 위치 (ScrollView 위 패딩 보정 포함)
+        val gridTopInContent = CalendarEntryLogic.gridTopInContentPx(
+            locGrid[1], locScroll[1], scroll.paddingTop, scroll.scrollY
+        )
+        // 달력 카드 아래 보일 여유(14dp)를 남기고 나머지를 달력 높이로
+        val available = CalendarEntryLogic.availableGridHeightPx(viewport, gridTopInContent, dp(14))
         if (available > 0) calendarGrid.setAvailableHeight(available)
     }
 
@@ -551,7 +616,7 @@ class MainActivity : AppCompatActivity() {
         renderLeaveSection()
         renderUpcoming()
         renderRefreshStatus()
-        // v1.3.1: 헤더·월 이동·요일 헤더 높이를 잰 뒤 달력 셀 높이를 한 화면에 맞춥니다.
+        // v1.3.1~v1.3.2: 헤더·월 이동·요일 헤더 높이를 잰 뒤 달력 셀 높이를 한 화면에 맞춥니다.
         scheduleCalendarFit()
     }
 

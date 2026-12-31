@@ -3,7 +3,7 @@ package com.taehyeon.workcalendar
 import java.time.LocalDate
 
 /**
- * v1.3.1: 위젯 탭 → 앱 진입 · 자정 경계 · 한 화면 핏(셀 높이)에 관한 순수 계산 로직.
+ * v1.3.1~v1.3.2: 위젯 탭 → 앱 진입 · 자정 경계 · 한 화면 핏(셀 높이 · 시스템 바 인셋 보정)에 관한 순수 계산 로직.
  *
  * - 위젯 3종(월간 달력 · 오늘 태스크 · 연차·병가)을 누르면 [EXTRA_OPEN_TODAY_CALENDAR]가 실려
  *   MainActivity 로 들어옵니다. 그러면 열려 있던 시트를 닫고 오늘 월 · 오늘 날짜 · 스크롤 맨 위로 초기화합니다.
@@ -44,6 +44,46 @@ object CalendarEntryLogic {
         val startDow = first.dayOfWeek.value % 7 // 일요일 = 0
         return (startDow + first.lengthOfMonth() + 6) / 7
     }
+
+    // ── v1.3.2: Android 15 edge-to-edge 시스템 바 인셋 보정 ──
+
+    /**
+     * v1.3.2: 시스템 바(상태바·내비게이션 바) 인셋을 ScrollView 패딩으로 직접 넣어야 하는지.
+     *
+     * targetSdk 35 + Android 15(API 35)+ 에서는 edge-to-edge 가 강제되어 액티비티의 루트(ScrollView)가
+     * 상태바·내비게이션 바 밑까지 차지합니다. 이때만 [visibleViewportHeightPx] 로 보이는 높이를 계산하고
+     * ScrollView 에 인셋 패딩을 넣습니다. Android 14 이하에서는 시스템이 이미 창을 인셋 안에 배치하므로
+     * 패딩을 더하지 않습니다(이중 여백 방지).
+     */
+    fun needsManualSystemBarInsets(sdkInt: Int): Boolean = sdkInt >= 35
+
+    /**
+     * v1.3.2: 실제로 보이는 뷰포트 높이(px) = ScrollView 높이 − 위 패딩(상태바 인셋) − 아래 패딩(내비게이션 바 인셋).
+     * v1.3.1 은 ScrollView.height(상태바·내비게이션 바까지 포함한 전체 창 높이)를 그대로 썼기 때문에
+     * 그만큼 달력이 아래로 넘쳐 마지막 주가 시스템 바에 가렸습니다.
+     */
+    fun visibleViewportHeightPx(scrollHeightPx: Int, paddingTopPx: Int, paddingBottomPx: Int): Int =
+        scrollHeightPx - paddingTopPx - paddingBottomPx
+
+    /**
+     * v1.3.2: ScrollView 내용 좌표에서 달력 격자 윗면까지의 거리(px).
+     *
+     * 내용 좌표 0 은 (뷰포트 위 + ScrollView 위 패딩) − scrollY 위치이므로:
+     *   content = (gridTopInWindow − scrollTopInWindow) − scrollPaddingTopPx + scrollY
+     * scrollY 가 얼마든 이 값은 스크롤과 무관한 고정값이 됩니다(스크롤 위치가 달력 셀 높이를 흔들지 않음).
+     */
+    fun gridTopInContentPx(
+        gridTopInWindow: Int,
+        scrollTopInWindow: Int,
+        scrollPaddingTopPx: Int,
+        scrollY: Int
+    ): Int = (gridTopInWindow - scrollTopInWindow) - scrollPaddingTopPx + scrollY
+
+    /**
+     * v1.3.2: 달력 격자에 쓸 수 있는 높이(px) = 보이는 뷰포트 − 격자 윗면까지의 거리 − 안전 여유.
+     */
+    fun availableGridHeightPx(visibleViewportPx: Int, gridTopInContentPx: Int, safetyMarginPx: Int): Int =
+        visibleViewportPx - gridTopInContentPx - safetyMarginPx
 
     /**
      * 화면에 주어진 달력 격자 가용 높이(px)와 주 수(rows)에 맞는 셀 높이(px).
