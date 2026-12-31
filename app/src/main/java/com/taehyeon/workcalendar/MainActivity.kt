@@ -668,39 +668,15 @@ class MainActivity : AppCompatActivity() {
             } else {
                 todayTaskLine.visibility = View.GONE
             }
-
-            if (cur != null && !WorkCalendarLogic.isMeeting(cur.name) && day.coworkers.isNotEmpty()) {
-                val mates = WorkCalendarLogic.taskMates(cur, day.coworkers, prefs().myName)
-                val accent = WcColors.taskColor(cur.name)
-                val label = "지금 같이 ${cur.name}"
-                val ssb = SpannableStringBuilder()
-                ssb.append(label)
-                ssb.setSpan(ForegroundColorSpan(accent), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                ssb.setSpan(StyleSpan(Typeface.BOLD), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                val tail = if (mates.isEmpty()) " 하는 동료 없음" else " · ${WorkCalendarLogic.taskMatesDisplay(mates)}"
-                ssb.append(tail)
-                ssb.setSpan(ForegroundColorSpan(WcColors.DIM), label.length, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                todayMateLine.text = ssb
-                todayMateLine.visibility = View.VISIBLE
-            } else {
-                todayMateLine.visibility = View.GONE
-            }
         } else {
             todayTaskLine.visibility = View.GONE
-            todayMateLine.visibility = View.GONE
         }
 
-        val todayStr = today.toString()
-        val nextWork = repo.allDates().asSequence()
-            .filter { it > todayStr }
-            .mapNotNull { ds -> repo.getDay(ds)?.let { ds to it } }
-            .firstOrNull { WorkCalendarLogic.isWork(it.second.type) }
-        if (nextWork != null) {
-            nextWorkLine.text = "다음 근무 ${WorkCalendarLogic.dateTitle(nextWork.first)} · ${WorkCalendarLogic.shiftText(nextWork.second.type, nextWork.second.time)}"
-            nextWorkLine.visibility = View.VISIBLE
-        } else {
-            nextWorkLine.visibility = View.GONE
-        }
+        // v1.3.3: 메인 상단 요약에서 '지금 같이 팔타 …'(동료 줄)와 '다음 근무 …' 두 줄을 숨깁니다.
+        //  - View.GONE 이라 공간을 차지하지 않아 그만큼 달력 셀을 더 크게 쓸 수 있습니다.
+        //  - 동료 · 다음 근무 정보는 날짜 클릭 상세 시트('오늘 상세 보기') · '다가오는 근무' 카드 · 위젯 3종에 그대로 유지됩니다.
+        todayMateLine.visibility = View.GONE
+        nextWorkLine.visibility = View.GONE
 
         // v1.2.7: 오늘 메모가 있으면 1줄 요약으로 표시
         val memoLine = MemoJson.oneLine(day?.memo)

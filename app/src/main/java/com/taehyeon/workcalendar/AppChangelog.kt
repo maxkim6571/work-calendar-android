@@ -9,7 +9,7 @@ data class ChangelogEntry(
 )
 
 /**
- * 앱에 내장된 버전 · 업데이트 내역 (v1.3.2).
+ * 앱에 내장된 버전 · 업데이트 내역 (v1.3.3).
  *  - 설정 · 연동 시트의 '📋 버전 · 업데이트 내역' 섹션에서 사용합니다.
  *  - 개인정보(실명 · 연락처 · 이메일)는 넣지 않습니다. 개발자 표기는 닉네임만 사용합니다.
  */
@@ -25,6 +25,16 @@ object AppChangelog {
     val buildDate: String get() = BuildConfig.BUILD_DATE
 
     val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.3.3",
+            date = "2026-12-31",
+            title = "상단 동료·다음 근무 줄 숨김 — 달력이 더 넓게 보임",
+            items = listOf(
+                "🧹 메인 상단 요약에서 '지금 같이 팔타 …'(동료 줄)와 '다음 근무 …' 두 줄을 숨겼습니다(공간을 차지하지 않아 달력 셀이 그만큼 커짐)",
+                "📅 날짜를 눌러 여는 '오늘 상세 보기' 시트와 위젯 3종의 동료 · 다음 근무 정보는 그대로 유지",
+                "🚀 GitHub 자동 Release 배포 (v1.3.3)"
+            )
+        ),
         ChangelogEntry(
             version = "1.3.2",
             date = "2026-12-31",

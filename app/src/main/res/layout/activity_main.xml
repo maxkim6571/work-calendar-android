@@ -80,6 +80,8 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
 
+            <!-- v1.3.3: 상단 '지금 같이 팔타 …' 동료 줄은 숨김(GONE — 공간을 차지하지 않음).
+                 동료 정보는 날짜를 눌러 여는 '오늘 상세 보기' 시트와 위젯에 그대로 있습니다. -->
             <TextView
                 android:id="@+id/todayMateLine"
                 android:layout_width="match_parent"
@@ -92,6 +94,8 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
 
+            <!-- v1.3.3: 상단 '다음 근무 …' 줄은 숨김(GONE — 공간을 차지하지 않음).
+                 다음 근무 정보는 '다가오는 근무' 카드와 위젯에 그대로 있습니다. -->
             <TextView
                 android:id="@+id/nextWorkLine"
                 android:layout_width="match_parent"
@@ -102,7 +106,8 @@
                 android:maxLines="1"
                 android:textColor="@color/dim"
                 android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <!-- v1.2.7: 오늘 메모 1줄 요약 -->
             <TextView
