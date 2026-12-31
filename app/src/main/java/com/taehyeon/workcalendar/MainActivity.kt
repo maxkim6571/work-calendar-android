@@ -151,7 +151,12 @@ class MainActivity : AppCompatActivity() {
 
     private val ringtonePickerLauncher: ActivityResultLauncher<Intent> =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK) onRingtonePicked(result.data)
+            if (result.resultCode == RESULT_OK) {
+                onRingtonePicked(result.data)
+            } else if (result.data?.extras?.containsKey(RingtoneManager.EXTRA_RINGTONE_PICKED_URI) == true) {
+                // v1.3.9: 일부 제조사 선택창이 RESULT_CANCELED 로 돌려줘도 선택 URI 가 들어 있으면 반영합니다.
+                onRingtonePicked(result.data)
+            }
         }
 
     private val alarmMusicPicker: ActivityResultLauncher<Array<String>> =
@@ -4415,6 +4420,12 @@ class MainActivity : AppCompatActivity() {
         pickRow.addView(musicBtn, mLp)
         root.addView(pickRow)
 
+        // v1.3.9: 시스템 선택창을 거치지 않고도 폰의 기본 벨소리(예: 負けないで 벨소리)를 바로 고를 수 있게 합니다.
+        root.addView(
+            makeActionButton("🎵 기본 벨소리로 설정", WcColors.NAVY, WcColors.WHITE, WcColors.NAVY) { selectDefaultRingtone() },
+            lpMatch().apply { topMargin = dp(8) }
+        )
+
         val silentActive = CommuteAlarmSoundPolicy.effectiveMode(settings) == CommuteAlarmSoundPolicy.MODE_SILENT
         val silentBtn = makeActionButton(
             if (silentActive) "🔇 무음 (진동만) ✓" else "🔇 무음 (진동만)",
@@ -4462,8 +4473,11 @@ class MainActivity : AppCompatActivity() {
         stopCommutePreview()
         try {
             val cur = prefs().commuteAlarmSettings()
-            val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            val existing = if (cur.soundMode == CommuteAlarmSoundPolicy.MODE_CUSTOM && cur.soundUri.isNotBlank()) Uri.parse(cur.soundUri) else defaultUri
+            // v1.3.9: TYPE_ALARM|TYPE_RINGTONE 에서 선택창의 "기본" 항목은 "기본 벨소리"(기본 벨소리 URI)입니다.
+            // - 기본 URI 는 화면 라벨과 같은 기본 벨소리 URI 를 보냅니다(예전에는 alarm_alert 를 보내 라벨/값이 어긋났습니다).
+            // - 현재 고른 소리를 선택창이 알아볼 수 있는 URI 로 넘겨 해당 항목에 체크가 되게 합니다.
+            val defaultUri = Uri.parse(CommuteAlarmSoundPolicy.DEFAULT_RINGTONE_URI)
+            val existing = pickerExistingUri(cur)
             val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                 putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
                 putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "출근 알람음 선택")
@@ -4478,31 +4492,96 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun onRingtonePicked(data: Intent?) {
-        val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    /** 현재 설정을 시스템 선택창이 체크 표시할 수 있는 URI 로 돌려줍니다. */
+    private fun pickerExistingUri(settings: CommuteAlarmSettings): Uri? {
+        val defaultRingtone = try {
+            Uri.parse(CommuteAlarmSoundPolicy.DEFAULT_RINGTONE_URI)
+        } catch (e: Exception) {
+            null
+        }
+        return when (CommuteAlarmSoundPolicy.effectiveMode(settings)) {
+            CommuteAlarmSoundPolicy.MODE_SILENT -> null
+            CommuteAlarmSoundPolicy.MODE_CUSTOM -> {
+                val raw = settings.soundUri.trim()
+                if (raw.isEmpty()) {
+                    defaultRingtone
+                } else {
+                    val kind = CommuteAlarmSoundPolicy.defaultSoundKind(raw)
+                    val value = when {
+                        kind != null -> CommuteAlarmSoundPolicy.canonicalUri(raw)
+                        else -> CommuteAlarmSoundPolicy.mediaUriFromDocumentUri(raw) ?: raw
+                    }
+                    try {
+                        Uri.parse(value)
+                    } catch (e: Exception) {
+                        defaultRingtone
+                    }
+                }
+            }
+            else -> try {
+                Uri.parse(CommuteAlarmSoundPolicy.DEFAULT_ALARM_URI)
+            } catch (e: Exception) {
+                defaultRingtone
+            }
+        }
+    }
+
+    private fun extractPickedRingtoneUri(data: Intent?): Uri? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
         } else {
             @Suppress("DEPRECATION")
             data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
         }
-        val defaultUri = try {
-            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+    }
+
+    private fun onRingtonePicked(data: Intent?) {
+        val picked = extractPickedRingtoneUri(data)
+        val cur = prefs().commuteAlarmSettings()
+        // v1.3.9: 기본 벨소리 · 기본 알림음 상징 URI, 기본 알람음 URI, 일반 URI, null 을 모두 구분해 저장합니다.
+        val updated = CommuteAlarmSoundPolicy.applyPickedUri(
+            settings = cur,
+            pickedUri = picked?.toString(),
+            actualTitleOf = { kind -> actualDefaultSoundTitle(kind) },
+            trackTitleOf = { uriString -> ringtoneTitleOf(uriString) }
+        )
+        prefs().saveCommuteAlarmSettings(updated)
+        stopCommutePreview()
+        toast("알람음을 '${CommuteAlarmSoundPolicy.displayTitle(prefs().commuteAlarmSettings())}'(으)로 설정했어요.")
+        rerenderSettings()
+    }
+
+    /** 시스템 기본 소리 종류의 실제 곡명(예: 기본 벨소리의 "負けないで 벨소리"). */
+    private fun actualDefaultSoundTitle(kind: CommuteAlarmSoundPolicy.DefaultSoundKind): String? {
+        return try {
+            val actual = RingtoneManager.getActualDefaultRingtoneUri(this, defaultRingtoneType(kind)) ?: return null
+            RingtoneManager.getRingtone(this, actual)?.getTitle(this)
         } catch (e: Exception) {
             null
         }
-        val cur = prefs().commuteAlarmSettings()
-        val updated = if (uri == null || uri == defaultUri) {
-            CommuteAlarmSoundPolicy.withSound(cur, CommuteAlarmSoundPolicy.MODE_DEFAULT, "", CommuteAlarmSoundPolicy.DEFAULT_TITLE)
-        } else {
-            val title = try {
-                RingtoneManager.getRingtone(this, uri)?.getTitle(this)
-            } catch (e: Exception) {
-                null
-            } ?: CommuteAlarmSoundPolicy.titleFromUri(uri.toString())
-            CommuteAlarmSoundPolicy.withSound(cur, CommuteAlarmSoundPolicy.MODE_CUSTOM, uri.toString(), title)
+    }
+
+    private fun ringtoneTitleOf(uriString: String): String? {
+        return try {
+            RingtoneManager.getRingtone(this, Uri.parse(uriString))?.getTitle(this)
+        } catch (e: Exception) {
+            null
         }
-        prefs().saveCommuteAlarmSettings(updated)
+    }
+
+    /** v1.3.9: 선택창 없이 폰의 기본 벨소리를 알람음으로 설정합니다. */
+    private fun selectDefaultRingtone() {
         stopCommutePreview()
+        val cur = prefs().commuteAlarmSettings()
+        val kind = CommuteAlarmSoundPolicy.DefaultSoundKind.RINGTONE
+        val title = CommuteAlarmSoundPolicy.defaultSoundTitle(kind, actualDefaultSoundTitle(kind))
+        val updated = CommuteAlarmSoundPolicy.withSound(
+            cur,
+            CommuteAlarmSoundPolicy.MODE_CUSTOM,
+            CommuteAlarmSoundPolicy.DEFAULT_RINGTONE_URI,
+            title
+        )
+        prefs().saveCommuteAlarmSettings(updated)
         toast("알람음을 '${CommuteAlarmSoundPolicy.displayTitle(prefs().commuteAlarmSettings())}'(으)로 설정했어요.")
         rerenderSettings()
     }

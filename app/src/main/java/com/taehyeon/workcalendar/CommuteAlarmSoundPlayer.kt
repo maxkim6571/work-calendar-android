@@ -69,6 +69,9 @@ class CommuteAlarmSoundPlayer(private val context: Context) {
     // ── 후보 URI 해석 (RingtoneManager) ──────────────────────────────
 
     private fun buildCandidates(settings: CommuteAlarmSettings): List<CommuteAlarmSoundPolicy.Candidate> {
+        // v1.3.9: "기본 벨소리·기본 알림음" 상징 URI를 골랐으면 실제 기본음 URI로 먼저 재생을 시도합니다.
+        // (MediaPlayer 가 settings URI 를 직접 열지 못하는 기기에서도 실제 소리가 나게)
+        val chosen = resolvedChosenSettings(settings)
         val actualAlarm = safeUriString {
             RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)?.toString()
         }
@@ -82,7 +85,7 @@ class CommuteAlarmSoundPlayer(private val context: Context) {
             RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_NOTIFICATION)?.toString()
         } ?: safeUriString { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.toString() }
         return CommuteAlarmSoundPolicy.buildCandidates(
-            settings = settings,
+            settings = chosen,
             actualAlarmUri = actualAlarm,
             defaultAlarmUri = defaultAlarm,
             actualRingtoneUri = ringtoneUri,
@@ -97,6 +100,17 @@ class CommuteAlarmSoundPlayer(private val context: Context) {
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** custom 모드에서 고른 URI가 시스템 기본 소리 상징 URI면 실제 기본음 URI로 바꿔 돌려줍니다. */
+    private fun resolvedChosenSettings(settings: CommuteAlarmSettings): CommuteAlarmSettings {
+        if (CommuteAlarmSoundPolicy.effectiveMode(settings) != CommuteAlarmSoundPolicy.MODE_CUSTOM) return settings
+        val kind = CommuteAlarmSoundPolicy.defaultSoundKind(settings.soundUri) ?: return settings
+        val actual = safeUriString {
+            RingtoneManager.getActualDefaultRingtoneUri(context, defaultRingtoneType(kind))?.toString()
+        }
+        if (actual.isNullOrBlank()) return settings
+        return settings.copy(soundUri = actual)
     }
 
     /** 앱 내장 알람음 URI (`android.resource://<package>/<raw id>`). */
@@ -303,4 +317,11 @@ class CommuteAlarmSoundPlayer(private val context: Context) {
     companion object {
         private const val TONE_VOLUME = 85
     }
+}
+
+/** v1.3.9: 시스템 기본 소리 종류 → RingtoneManager 타입 상수. */
+internal fun defaultRingtoneType(kind: CommuteAlarmSoundPolicy.DefaultSoundKind): Int = when (kind) {
+    CommuteAlarmSoundPolicy.DefaultSoundKind.RINGTONE -> RingtoneManager.TYPE_RINGTONE
+    CommuteAlarmSoundPolicy.DefaultSoundKind.NOTIFICATION -> RingtoneManager.TYPE_NOTIFICATION
+    CommuteAlarmSoundPolicy.DefaultSoundKind.ALARM -> RingtoneManager.TYPE_ALARM
 }

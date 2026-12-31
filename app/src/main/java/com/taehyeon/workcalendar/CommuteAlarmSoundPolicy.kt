@@ -26,9 +26,19 @@ object CommuteAlarmSoundPolicy {
     const val MODE_SILENT = "silent"
 
     const val DEFAULT_TITLE = "기본 알람음"
+    const val DEFAULT_RINGTONE_TITLE = "기본 벨소리"
+    const val DEFAULT_NOTIFICATION_TITLE = "기본 알림음"
     const val SILENT_TITLE = "무음 (진동만)"
     const val FALLBACK_CUSTOM_TITLE = "내 음악"
     const val BUNDLED_TITLE = "앱 내장 알람음"
+
+    // v1.3.9: 시스템 소리 선택창이 "기본 …" 항목을 고를 때 돌려주는 상징(Settings) URI
+    const val DEFAULT_RINGTONE_URI = "content://settings/system/ringtone"
+    const val DEFAULT_NOTIFICATION_URI = "content://settings/system/notification_sound"
+    const val DEFAULT_ALARM_URI = "content://settings/system/alarm_alert"
+
+    /** 시스템 기본 소리 종류 (벨소리 · 알림음 · 알람음). */
+    enum class DefaultSoundKind { RINGTONE, NOTIFICATION, ALARM }
 
     // v1.2.9 다단계 폴백 단계 이름
     const val STAGE_CHOSEN = "chosen"
@@ -72,6 +82,114 @@ object CommuteAlarmSoundPolicy {
             seg
         }
         return decoded.ifBlank { FALLBACK_CUSTOM_TITLE }
+    }
+
+    // ── v1.3.9: 시스템 "기본 …" 소리 URI 판별 · 표시 ─────────────────
+
+    /**
+     * URI 정규화: 앞뒤 공백 제거 + 사용자 ID 접두(`content://0@settings/...`) 제거.
+     * 삼성 등 일부 기기는 사용자 ID가 붙은 settings URI를 돌려줍니다.
+     */
+    fun canonicalUri(uri: String?): String {
+        val u = (uri ?: "").trim()
+        if (u.isEmpty()) return ""
+        val marker = "@settings/"
+        val idx = u.indexOf(marker)
+        if (u.startsWith("content://") && idx > 0) {
+            return "content://settings/" + u.substring(idx + marker.length)
+        }
+        return u
+    }
+
+    /** 시스템 기본 소리 상징 URI면 그 종류를, 아니면 null을 돌려줍니다. */
+    fun defaultSoundKind(uri: String?): DefaultSoundKind? {
+        return when (canonicalUri(uri).lowercase(Locale.US)) {
+            DEFAULT_RINGTONE_URI -> DefaultSoundKind.RINGTONE
+            DEFAULT_NOTIFICATION_URI -> DefaultSoundKind.NOTIFICATION
+            DEFAULT_ALARM_URI -> DefaultSoundKind.ALARM
+            else -> null
+        }
+    }
+
+    fun isDefaultSoundUri(uri: String?): Boolean = defaultSoundKind(uri) != null
+
+    /**
+     * 기본 소리의 표시 이름.
+     *  - 실제 곡명이 있으면 `기본 벨소리 (負けないで 벨소리)` 처럼 보여 줍니다.
+     *  - 없거나 이미 `기본 벨소리 ...` 형태면 `기본 벨소리` 로 깔끔하게 둡니다.
+     */
+    fun defaultSoundTitle(kind: DefaultSoundKind, actualTitle: String?): String {
+        val base = when (kind) {
+            DefaultSoundKind.RINGTONE -> DEFAULT_RINGTONE_TITLE
+            DefaultSoundKind.NOTIFICATION -> DEFAULT_NOTIFICATION_TITLE
+            DefaultSoundKind.ALARM -> DEFAULT_TITLE
+        }
+        val actual = (actualTitle ?: "").trim()
+        if (actual.isEmpty() || actual == base) return base
+        // 이미 "기본 벨소리 (…)" 형태면 그대로 둡니다.
+        if (actual.startsWith(base)) return actual
+        return "$base ($actual)"
+    }
+
+    /**
+     * v1.3.9: 시스템 소리 선택창(ACTION_RINGTONE_PICKER) 결과 URI를 설정에 반영합니다.
+     *
+     *  - null · 빈 값 → 기본 알람음 모드 (선택창에서 무음 항목을 숨겼으므로 안전하게 기본으로)
+     *  - 기본 알람음 상징 URI → 기본 알람음 모드 ("기본 알람음")
+     *  - 기본 벨소리 · 기본 알림음 상징 URI → 상징 URI를 그대로 저장(재생 시 실제 기본음으로 해석)하고
+     *    표시 이름은 `기본 벨소리 (실제 곡명)` / `기본 벨소리` / `기본 알림음 (실제 곡명)`
+     *  - 일반 URI(media · 문서 등) → custom 모드, 제목은 [trackTitleOf] 결과 → 없으면 URI 마지막 조각
+     */
+    fun applyPickedUri(
+        settings: CommuteAlarmSettings,
+        pickedUri: String?,
+        actualTitleOf: (DefaultSoundKind) -> String? = { null },
+        trackTitleOf: (String) -> String? = { null }
+    ): CommuteAlarmSettings {
+        val raw = (pickedUri ?: "").trim()
+        if (raw.isEmpty()) {
+            return withSound(settings, MODE_DEFAULT, "", DEFAULT_TITLE)
+        }
+        val canonical = canonicalUri(raw)
+        val kind = defaultSoundKind(canonical)
+        if (kind != null) {
+            if (kind == DefaultSoundKind.ALARM) {
+                return withSound(settings, MODE_DEFAULT, "", DEFAULT_TITLE)
+            }
+            val actual = try {
+                actualTitleOf(kind)
+            } catch (e: Exception) {
+                null
+            }
+            return withSound(settings, MODE_CUSTOM, canonical, defaultSoundTitle(kind, actual))
+        }
+        val resolved = try {
+            trackTitleOf(canonical)
+        } catch (e: Exception) {
+            null
+        }
+        val title = (resolved ?: "").trim().ifEmpty { titleFromUri(canonical) }
+        return withSound(settings, MODE_CUSTOM, canonical, title)
+    }
+
+    /**
+     * v1.3.9: "폰의 음악 파일"(SAF)로 고른 문서 URI(`content://.../document/audio%3A123`)를
+     * 시스템 벨소리 선택창이 알아보는 MediaStore 오디오 URI(`content://media/external/audio/media/123`)로 바꿉니다.
+     * 문서 URI가 아니거나 오디오 ID가 없으면 null.
+     */
+    fun mediaUriFromDocumentUri(uri: String?): String? {
+        val u = canonicalUri(uri)
+        if (!u.startsWith("content://")) return null
+        val seg = u.substringBefore('?').substringBefore('#').substringAfterLast('/')
+        val decoded = try {
+            URLDecoder.decode(seg, "UTF-8")
+        } catch (e: Exception) {
+            seg
+        }
+        if (!decoded.startsWith("audio:")) return null
+        val id = decoded.removePrefix("audio:").trim()
+        if (id.isEmpty() || !id.all { it.isDigit() }) return null
+        return "content://media/external/audio/media/$id"
     }
 
     /**
