@@ -24,8 +24,19 @@ object AppChangelog {
     /** 이 버전의 배포 날짜 (build.gradle.kts 의 BUILD_DATE). */
     val buildDate: String get() = BuildConfig.BUILD_DATE
 
-    /** v1.0.2 당일 내 직책 · 이름 선택 · 얼리 제외 + v1.0.1 화면 켜짐 알람 수정 + v1.0.0 첫 공식 출시 안내만 담습니다. */
+    /** v1.0.3 달력 칸 Duty 배지 + v1.0.2 당일 내 직책 · 이름 선택 · 얼리 제외 + v1.0.1 화면 켜짐 알람 수정 + v1.0.0 첫 공식 출시 안내만 담습니다. */
     val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.0.3",
+            date = "2027-01-01",
+            title = "달력 칸에 Duty 배지 표시",
+            items = listOf(
+                "🏷️ 월간 달력 날짜 칸에 작은 `Duty` 배지를 보여 줘요 — 그날 내 개인 직책(TPR Duty · Backroom Duty 등)이 있는 날만 표시",
+                "📐 자리가 모자라면 한 글자 소형 칩(`D`) → 아래 줄 오른쪽 → 작은 점 순서로 줄여 날짜 · 근무 시간 · 공휴일과 겹치지 않게 표시",
+                "🚫 OFF · 빈 날짜 · 직책이 없는 날에는 표시하지 않아요",
+                "🗂️ 날짜를 누르면 열리는 상세 화면의 `오늘 내 직책` · `이 날 내 직책` 카드는 그대로예요"
+            )
+        ),
         ChangelogEntry(
             version = "1.0.2",
             date = "2027-01-01",

@@ -286,6 +286,8 @@ class CalendarGridView @JvmOverloads constructor(
         }
 
         // v1.2.6: 날짜 줄 오른쪽에 부분 연차(연3h) · 연장근무(+2h) 작은 마커
+        // v1.0.3: 마커가 그려진 왼쪽 끝을 기억해 두었다가 그 왼쪽에 `Duty` 배지를 놓습니다(겹침 방지).
+        var markerLeftX = Float.NaN
         if (dayInfo != null) {
             val markers = ArrayList<Pair<String, Int>>()
             if (dayInfo.type != "연차" && WorkCalendarLogic.hasLeave(dayInfo)) {
@@ -307,6 +309,7 @@ class CalendarGridView @JvmOverloads constructor(
                     if (x >= minX) {
                         drawCenteredIn(canvas, mText, x + mw / 2f, dateCy, textPaint)
                         mx = x - dp(2f)
+                        markerLeftX = x
                     }
                 }
             }
@@ -315,11 +318,51 @@ class CalendarGridView @JvmOverloads constructor(
         // 공휴일 이름(빨강)
         val holTop = dateTop + dateRowH
         val holRowH = dp(when { mini -> 11f; compact -> 13f; else -> 15f })
+        var holTextEndX = left
         if (!holiday.isNullOrBlank()) {
             textPaint.typeface = boldTypeface
             textPaint.color = withAlpha(WcColors.SUN, alpha)
             textPaint.textSize = fitSize(holiday, dp(when { mini -> 8f; compact -> 9f; else -> 10f }), dp(if (mini) 6f else 7f), right - left)
-            drawCenteredIn(canvas, holiday, left + textPaint.measureText(holiday) / 2f, holTop + holRowH / 2f, textPaint)
+            holTextEndX = left + textPaint.measureText(holiday)
+            drawCenteredIn(canvas, holiday, left + (holTextEndX - left) / 2f, holTop + holRowH / 2f, textPaint)
+        }
+
+        // v1.0.3: 당일 내 직책(duties)이 있는 날 — 날짜 칸 오른쪽에 작은 `Duty` 배지.
+        //  날짜 줄에 자리가 없으면 한 글자 소형 칩(`D`) → 아래 공휴일 줄 오른쪽 → 작은 점 순서로
+        //  기존 날짜 숫자 · `오늘` 배지 · 부분 연차/연장 마커 · 공휴일 이름과 겹치지 않게 줄여 그립니다.
+        if (DutyBadgeLogic.shouldShow(dayInfo)) {
+            val badgeTextSize = dp(if (mini) 7f else 8f)
+            val badgePadX = dp(3.4f)
+            textPaint.typeface = boldTypeface
+            textPaint.textSize = badgeTextSize
+            val fullBadgeW = textPaint.measureText(DutyBadgeLogic.FULL_LABEL) + badgePadX
+            val compactBadgeW = textPaint.measureText(DutyBadgeLogic.COMPACT_LABEL) + badgePadX
+            val dotD = dp(DutyBadgeLogic.DOT_DIAMETER_DP)
+            val rowRight = if (markerLeftX.isNaN()) right else markerLeftX - dp(2f)
+            val dateRowSpace = rowRight - dateRowEndX - dp(2f)
+            val secondRowSpace = right - holTextEndX - dp(1.5f)
+            val place = DutyBadgeLogic.choose(dateRowSpace, secondRowSpace, fullBadgeW, compactBadgeW, dotD)
+            if (place != null) {
+                val onDateRow = place.row == DutyBadgeLogic.ROW_DATE
+                val cy = if (onDateRow) dateCy else holTop + holRowH / 2f
+                val edge = if (onDateRow) rowRight else right
+                if (place.dotOnly) {
+                    paint.style = Paint.Style.FILL
+                    paint.color = withAlpha(WcColors.TPR.text, alpha)
+                    canvas.drawCircle(edge - dotD / 2f, cy, dotD / 2f, paint)
+                } else {
+                    val bw = if (place.label == DutyBadgeLogic.COMPACT_LABEL) compactBadgeW else fullBadgeW
+                    val rowH = if (onDateRow) dateRowH else holRowH
+                    val bh = min(rowH, badgeTextSize + dp(3.4f))
+                    val badge = RectF(edge - bw, cy - bh / 2f, edge, cy + bh / 2f)
+                    paint.style = Paint.Style.FILL
+                    paint.color = withAlpha(WcColors.TPR.solid, alpha)
+                    canvas.drawRoundRect(badge, bh / 2f, bh / 2f, paint)
+                    textPaint.color = withAlpha(Color.WHITE, alpha)
+                    textPaint.textSize = badgeTextSize
+                    drawCenteredIn(canvas, place.label, badge.centerX(), badge.centerY(), textPaint)
+                }
+            }
         }
 
         // 구분 블록
