@@ -11,8 +11,8 @@ android {
         applicationId = "com.taehyeon.workcalendar"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.0.4"
+        versionCode = 29
+        versionName = "1.0.5"
         // 앱 안 '버전 · 업데이트 내역' 표시용 배포 날짜
         buildConfigField("String", "BUILD_DATE", "\"2027-01-01\"")
     }

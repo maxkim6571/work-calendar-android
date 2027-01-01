@@ -44,7 +44,9 @@ object WidgetCalendarRenderer {
 
         val wf = w.toFloat()
         val hf = h.toFloat()
-        val pad = wf * 0.018f
+        // v1.0.5: 격자 치수는 WidgetDutyBadgeLayout.Geometry 한 곳에서 계산해 직책 배지 배치 테스트·시뮬레이션과 공유합니다.
+        val geo = WidgetDutyBadgeLayout.Geometry(w, h, density)
+        val pad = geo.pad
         val cardRadius = wf * 0.045f
 
         // 카드 배경
@@ -70,7 +72,7 @@ object WidgetCalendarRenderer {
         // 상단: 월 제목 + 오늘 요약(오른쪽은 ↻ 버튼 자리로 비워 둠)
         // v1.2.5: 헤더·요일 행 높이는 '가로 폭' 기준 → 세로로 길게 늘려도 헤더가 커지지 않고
         //         늘어난 높이는 달력 행(셀 공간)으로 전부 들어갑니다.
-        val headerH = maxOf(wf * 0.095f, density * 28f)
+        val headerH = geo.headerH
         val titleSize = minOf(wf * 0.052f, density * 20f)
         textPaint.typeface = bold
         textPaint.color = WcColors.NAVY
@@ -95,8 +97,8 @@ object WidgetCalendarRenderer {
 
         // 요일 행
         val weekdayTop = pad + headerH
-        val weekdayH = wf * 0.056f
-        val colW = (wf - pad * 2) / 7f
+        val weekdayH = geo.weekdayH
+        val colW = geo.colW
         textPaint.typeface = bold
         val dowSize = minOf(wf * 0.034f, density * 13f)
         textPaint.textSize = dowSize
@@ -111,10 +113,9 @@ object WidgetCalendarRenderer {
         }
 
         // 6주 격자 — 남는 세로 공간은 전부 행 높이로
-        val gridTop = weekdayTop + weekdayH
-        val gridH = hf - gridTop - pad
-        val rowH = gridH / 6f
-        val gap = wf * 0.006f
+        val gridTop = geo.gridTop
+        val rowH = geo.rowH
+        val gap = geo.gap
         val first = LocalDate.of(year, month, 1)
         val startDow = first.dayOfWeek.value % 7
         val startDate = first.minusDays(startDow.toLong())
@@ -155,107 +156,166 @@ object WidgetCalendarRenderer {
                 canvas.drawRoundRect(rect, cellRadius, cellRadius, paint)
             }
 
-            val cellPad = colW * 0.065f
+            val cellPad = geo.cellPad
             // 날짜 줄 높이도 가로 폭 기준 상한을 두어, 세로로 긴 칸에서 날짜가 아래로 떠내려가지 않게 합니다.
-            val dateRowH = minOf(rowH * 0.22f, colW * 0.36f)
+            val dateRowH = geo.dateRowH
             val dow = WorkCalendarLogic.dowIndex(d)
             val numColor = when {
                 holiday != null || dow == 0 -> WcColors.SUN
                 dow == 6 -> WcColors.SAT
                 else -> WcColors.TEXT
             }
-            val dateSize = minOf(colW * 0.25f, rowH * 0.24f)
-            textPaint.typeface = bold
-            textPaint.textSize = dateSize
-            val dateCy = top + cellPad + dateRowH * 0.42f
+            val dateSize = geo.dateSize
+            val dateCy = geo.dateCy(r)
             val dayStr = d.dayOfMonth.toString()
-            val numW = textPaint.measureText(dayStr)
+
             // v1.3.1: 날짜 줄에서 "오늘" 배지까지 쓴 오른쪽 끝 — 오른쪽 부분 연차·연장 마커의 시작 위치
-            var dateRowEndX = left + cellPad + numW + cellPad * 0.4f
+            // v1.0.5: 같은 계산을 WidgetDutyBadgeLayout 으로 옮겨 위젯 배치 테스트·시뮬레이션과 공유합니다.
+            val dateHeader = WidgetDutyBadgeLayout.layoutDateHeader(geo, left, right, dayStr, isToday) { t, sz ->
+                textPaint.typeface = bold
+                textPaint.textSize = sz
+                textPaint.measureText(t)
+            }
+            val dateRowEndX = dateHeader.dateRowEndX
+            var markerLeftX = Float.NaN
 
             if (isToday) {
                 // v1.3.1: 오늘 숫자는 파랑 둥근 배지 위 흰색 반전 숫자로 표시
-                val badgePadX = cellPad * 0.45f
-                val badgeH = minOf(dateRowH, dateSize * 1.5f)
                 val badgeRect = RectF(
-                    left + cellPad,
-                    dateCy - badgeH / 2f,
-                    left + cellPad + numW + badgePadX * 2f,
-                    dateCy + badgeH / 2f
+                    dateHeader.badgeLeft,
+                    dateCy - dateHeader.badgeHeight / 2f,
+                    dateHeader.badgeRight,
+                    dateCy + dateHeader.badgeHeight / 2f
                 )
                 paint.style = Paint.Style.FILL
                 paint.color = WcColors.ACCENT_BLUE
-                canvas.drawRoundRect(badgeRect, badgeH * 0.32f, badgeH * 0.32f, paint)
+                canvas.drawRoundRect(badgeRect, dateHeader.badgeHeight * 0.32f, dateHeader.badgeHeight * 0.32f, paint)
+                textPaint.typeface = bold
+                textPaint.textSize = dateSize
                 textPaint.color = Color.WHITE
                 drawCenteredY(canvas, dayStr, badgeRect.centerX(), dateCy, textPaint, true)
-                dateRowEndX = badgeRect.right + cellPad * 0.4f
 
                 // "오늘" 배지: 노랑 필 + 파랑 글자 (자리가 모자라면 글자를 줄이고 그래도 안 되면 생략)
-                val pillText = "오늘"
-                var pillSize = dateSize * 0.62f
-                val minPill = dateSize * 0.42f
-                while (pillSize >= minPill) {
-                    textPaint.textSize = pillSize
-                    val tw = textPaint.measureText(pillText)
-                    val pw = tw + cellPad * 0.5f
-                    val ph = pillSize * 1.4f
-                    val px = badgeRect.right + cellPad * 0.3f
-                    if (px + pw <= right - cellPad * 0.3f) {
-                        val pr = RectF(px, dateCy - ph / 2f, px + pw, dateCy + ph / 2f)
-                        paint.style = Paint.Style.FILL
-                        paint.color = WcColors.ACCENT_YELLOW
-                        canvas.drawRoundRect(pr, ph / 2f, ph / 2f, paint)
-                        textPaint.color = WcColors.ACCENT_BLUE
-                        drawCenteredY(canvas, pillText, pr.centerX(), pr.centerY(), textPaint, true)
-                        dateRowEndX = pr.right + cellPad * 0.4f
-                        break
-                    }
-                    pillSize *= 0.9f
+                val pill = dateHeader.pill
+                if (pill != null) {
+                    val pr = RectF(pill.leftX, dateCy - pill.heightPx / 2f, pill.rightX, dateCy + pill.heightPx / 2f)
+                    paint.style = Paint.Style.FILL
+                    paint.color = WcColors.ACCENT_YELLOW
+                    canvas.drawRoundRect(pr, pill.heightPx / 2f, pill.heightPx / 2f, paint)
+                    textPaint.color = WcColors.ACCENT_BLUE
+                    textPaint.textSize = pill.textSizePx
+                    drawCenteredY(canvas, "오늘", pr.centerX(), pr.centerY(), textPaint, true)
                 }
             } else {
+                textPaint.typeface = bold
+                textPaint.textSize = dateSize
                 textPaint.color = withAlpha(numColor, alpha)
                 drawCenteredY(canvas, dayStr, left + cellPad, dateCy, textPaint, false)
             }
 
             // v1.2.6: 날짜 줄 오른쪽에 부분 연차(연3h) · 연장근무(+2h) 작은 마커
+            val markerSpecs = ArrayList<WidgetDutyBadgeLayout.MarkerSpec>()
             if (dayInfo != null) {
-                val markers = ArrayList<Pair<String, Int>>()
                 if (dayInfo.type != "연차" && WorkCalendarLogic.hasLeave(dayInfo)) {
-                    markers.add("연${WorkCalendarLogic.formatHoursCompact(WorkCalendarLogic.leaveHoursOf(dayInfo))}" to WcColors.LEAVE.text)
+                    markerSpecs.add(
+                        WidgetDutyBadgeLayout.MarkerSpec(
+                            "연${WorkCalendarLogic.formatHoursCompact(WorkCalendarLogic.leaveHoursOf(dayInfo))}",
+                            WcColors.LEAVE.text
+                        )
+                    )
                 }
                 if (dayInfo.type == "연장근무" || WorkCalendarLogic.hasOvertime(dayInfo)) {
                     val ot = WorkCalendarLogic.overtimeHoursOf(dayInfo)
-                    if (ot > 0.0) markers.add("+${WorkCalendarLogic.formatHoursCompact(ot)}" to WcColors.kind("연장근무").text)
-                }
-                if (markers.isNotEmpty()) {
-                    var mx = right - cellPad * 0.6f
-                    val minX = dateRowEndX
-                    val markerSize = minOf(colW * 0.17f, density * 8f)
-                    for ((mText, mColor) in markers.reversed()) {
-                        textPaint.typeface = bold
-                        textPaint.color = withAlpha(mColor, alpha)
-                        textPaint.textSize = markerSize
-                        val mw = textPaint.measureText(mText)
-                        val x = mx - mw
-                        if (x >= minX) {
-                            drawCenteredY(canvas, mText, x + mw / 2f, dateCy, textPaint, true)
-                            mx = x - cellPad * 0.25f
-                        }
+                    if (ot > 0.0) {
+                        markerSpecs.add(
+                            WidgetDutyBadgeLayout.MarkerSpec(
+                                "+${WorkCalendarLogic.formatHoursCompact(ot)}",
+                                WcColors.kind("연장근무").text
+                            )
+                        )
                     }
+                }
+                if (markerSpecs.isNotEmpty()) {
+                    val markerLayout = WidgetDutyBadgeLayout.layoutMarkers(geo, right, dateRowEndX, markerSpecs) { t, sz ->
+                        textPaint.typeface = bold
+                        textPaint.textSize = sz
+                        textPaint.measureText(t)
+                    }
+                    for (run in markerLayout.runs) {
+                        textPaint.typeface = bold
+                        textPaint.color = withAlpha(run.color, alpha)
+                        textPaint.textSize = markerLayout.textSizePx
+                        drawCenteredY(canvas, run.text, (run.leftX + run.rightX) / 2f, dateCy, textPaint, true)
+                    }
+                    if (markerLayout.leftX != null) markerLeftX = markerLayout.leftX!!
                 }
             }
 
             var cursorY = top + cellPad + dateRowH
+            val holH = geo.holidayRowH
             if (!holiday.isNullOrBlank()) {
-                val holH = minOf(rowH * 0.15f, colW * 0.22f)
-                val holSize = minOf(colW * 0.18f, holH * 0.85f)
+                val holRow = WidgetDutyBadgeLayout.layoutHolidayRow(geo, left, right, holiday) { t, sz ->
+                    textPaint.typeface = bold
+                    textPaint.textSize = sz
+                    textPaint.measureText(t)
+                }
                 textPaint.typeface = bold
                 textPaint.color = withAlpha(WcColors.SUN, alpha)
-                textPaint.textSize = fitText(holiday, textPaint, (right - left) - cellPad * 2f, holSize, density * 4.5f)
+                textPaint.textSize = holRow.textSizePx
                 drawCenteredY(canvas, holiday, left + cellPad, cursorY + holH / 2f, textPaint, false)
                 cursorY += holH
             } else {
                 cursorY += rowH * 0.03f
+            }
+
+            // v1.0.5: 월간 위젯에도 앱 안 달력(CalendarGridView)과 똑같은 직책별 짧은 색 배지
+            //  (Duty 파랑 · BR 청록 · R-Call 보라 · Ret 호박 · 기타 슬레이트)를 표시합니다.
+            //  날짜 줄 full → 살짝 축소 full(최소 4.5sp) → 소형 칩(D/B/R/RT) → 아래 공휴일 줄 → 점 순서로
+            //  날짜 숫자 · 오늘 배지 · 오늘 필 · 부분 연차/연장 마커 · 공휴일 이름과 겹치지 않게 줄여 그립니다.
+            val dutyBadge = DutyBadgeLogic.primaryBadge(dayInfo)
+            if (dutyBadge != null) {
+                val dutyPlan = WidgetDutyBadgeLayout.planForCell(
+                    geo = geo,
+                    col = c,
+                    dayNum = dayStr,
+                    isToday = isToday,
+                    holiday = holiday,
+                    dayInfo = dayInfo,
+                    markers = markerSpecs,
+                    measureText = { t, sz ->
+                        textPaint.typeface = bold
+                        textPaint.textSize = sz
+                        textPaint.measureText(t)
+                    }
+                )
+                if (dutyPlan != null) {
+                    val onDateRow = dutyPlan.row == DutyBadgeLogic.ROW_DATE
+                    val cy = if (onDateRow) dateCy else geo.holidayCy(r)
+                    val edge = if (onDateRow && !markerLeftX.isNaN()) {
+                        markerLeftX - cellPad * 0.5f
+                    } else {
+                        right - geo.contentRightInset
+                    }
+                    if (dutyPlan.dotOnly) {
+                        paint.style = Paint.Style.FILL
+                        paint.color = withAlpha(dutyBadge.color, alpha)
+                        canvas.drawCircle(edge - geo.dotDiameter / 2f, cy, geo.dotDiameter / 2f, paint)
+                    } else {
+                        val badgeRect = RectF(
+                            edge - dutyPlan.badgeWidthPx,
+                            cy - dutyPlan.badgeHeightPx / 2f,
+                            edge,
+                            cy + dutyPlan.badgeHeightPx / 2f
+                        )
+                        paint.style = Paint.Style.FILL
+                        paint.color = withAlpha(dutyBadge.color, alpha)
+                        canvas.drawRoundRect(badgeRect, dutyPlan.badgeHeightPx / 2f, dutyPlan.badgeHeightPx / 2f, paint)
+                        textPaint.typeface = bold
+                        textPaint.color = withAlpha(Color.WHITE, alpha)
+                        textPaint.textSize = dutyPlan.textSizePx
+                        drawCenteredY(canvas, dutyPlan.label, badgeRect.centerX(), badgeRect.centerY(), textPaint, true)
+                    }
+                }
             }
 
             val blockTop = cursorY

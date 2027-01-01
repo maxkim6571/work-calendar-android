@@ -24,8 +24,19 @@ object AppChangelog {
     /** 이 버전의 배포 날짜 (build.gradle.kts 의 BUILD_DATE). */
     val buildDate: String get() = BuildConfig.BUILD_DATE
 
-    /** v1.0.4 직책별 짧은 배지 + v1.0.3 달력 칸 Duty 배지 + v1.0.2 당일 내 직책 · 이름 선택 · 얼리 제외 + v1.0.1 화면 켜짐 알람 수정 + v1.0.0 첫 공식 출시 안내만 담습니다. */
+    /** v1.0.5 월간 위젯 직책 배지 + v1.0.4 직책별 짧은 배지 + v1.0.3 달력 칸 Duty 배지 + v1.0.2 당일 내 직책 · 이름 선택 · 얼리 제외 + v1.0.1 화면 켜짐 알람 수정 + v1.0.0 첫 공식 출시 안내만 담습니다. */
     val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.0.5",
+            date = "2027-01-01",
+            title = "월간 위젯에도 직책별 짧은 배지",
+            items = listOf(
+                "🏷️ 홈 화면 월간 위젯에서도 앱 달력과 똑같이 직책별 짧은 색 배지를 보여 줘요 — `TPR Duty` → `Duty`(파랑) · `Backroom Duty` → `BR`(청록) · `Roll-call notetaker` → `R-Call`(보라) · `Return` → `Ret`(호박) · 그 외는 슬레이트",
+                "📐 위젯 칸도 날짜 줄 전체 라벨 → 글자를 살짝 줄인 전체 라벨(최소 4.5sp) → 소형 칩(`D` · `B` · `R` · `RT`) → 아래 공휴일 줄 → 작은 점 순서로 줄여 날짜 · 오늘 배지 · 부분 연차/연장 마커 · 공휴일과 겹치지 않아요",
+                "2️⃣ 직책이 여러 개면 우선순위(Duty > BR > R-Call > Ret > 기타)대로 대표 배지 하나를 고르고 자리가 남으면 `+1`을 붙여요",
+                "🚫 OFF · 빈 날짜 · 직책이 없는 날에는 표시하지 않고, 오늘 태스크 위젯의 `직책 ...` 줄은 그대로예요"
+            )
+        ),
         ChangelogEntry(
             version = "1.0.4",
             date = "2027-01-01",

@@ -2,7 +2,7 @@
 
 회사 근무 일정을 한눈에 보고, 시간대별 업무와 같이 근무하는 동료를 확인하는 **네이티브 Kotlin + XML 안드로이드 앱**과 **홈 화면 위젯 3종**입니다.
 
-- **현재 버전**: `v1.0.4` (직책별 짧은 배지 · versionCode 28)
+- **현재 버전**: `v1.0.5` (월간 위젯 직책 배지 · versionCode 29)
 - **출시 날짜**: `2027-01-01`
 - **개발자**: 맥스 (Max)
 - **이용 범위**: **비상업적 · 내부 직원 전용 (상업적 이용 · 판매 · 무단 재배포 금지)** — 자세한 내용은 [`LICENSE`](LICENSE) 참고
@@ -23,7 +23,8 @@
 - **당일 내 직책 (`v1.0.2`)**: 데일리태스크 엑셀 아래쪽 **직책 표**에서 그날 내 개인 직책(예: `TPR Duty 13:00~19:00`, `Backroom Duty 14:00~20:00`, `Roll-call notetaker`, `SSFA safety modify`)을 읽어 `시간대별 업무` 맨 위 카드와 `오늘 태스크` 위젯에 표시합니다. 병합 셀·소제목(`Backroom` · `SAFETY CHECK`)·세로 배치 라벨·섹션별 열 이동을 그대로 따라가며, `#VALUE!` · `E` · 빈 칸 · `NOTIFICATION` 아래 메모 · 오른쪽 참고 표는 직책으로 읽지 않습니다. 직책도 날짜별로 저장되고 다시 가져올 때 엑셀 내용으로 맞춰집니다
   - 상세 화면을 **왼쪽으로 밀면 다음날, 오른쪽으로 밀면 전날** — 보던 탭 유지 · 스크롤 맨 위 · 달 경계에서 달력 월도 함께 이동 · 저장하지 않은 입력은 넘기기 전에 안내
 - **날짜별 메모장**: 메모가 있는 날은 달력 칸 왼쪽 아래 작은 주황 점, 오늘 근무 · 다가오는 근무 카드에 1줄 요약, `오늘 태스크` 위젯 하단에 1줄 표시. 구글 캘린더 동기화 · 엑셀 업로드에서도 메모를 **덮어쓰지 않고 보존**
-- **달력 칸 직책별 짧은 배지 (`v1.0.4`)**: 직책마다 짧은 영문 배지와 색으로 달력 칸에 표시합니다 — `TPR Duty` → `Duty`(파랑) · `Backroom Duty` → `BR`(청록) · `Roll-call notetaker` → `R-Call`(보라) · `Return`(DD/NDD) → `Ret`(호박) · 그 외 실제 엑셀 역할은 짧은 약칭(슬레이트: `Checking/Packing` → `Pack`, `Air Pick` → `Air`, `Stock & P-tag` → `P-tag`, `Hybrid check` → `Hyb`, `SLM` → `SLM`, `TSP Return` → `TSP`, `Local Shortage`/`추가오더` → `Short`, `JIT Hunter` → `JIT`, `SSFA` → `SSFA`, `FS` → `FS`, `TT handover` → `TT`, `Backflow` → `BF`, `CASY` → `CASY`, `Unconfirmed` → `Unc`, `Internal order` → `IO`, 모르는 역할 → `Role`). 하루에 직책이 2건 이상이면 우선순위(`Duty` > `BR` > `R-Call` > `Ret` > 기타)대로 대표 배지 하나를 고르고, 자리가 남을 때만 `+1`을 붙입니다. 자리가 모자라면 글자를 `6sp`까지 살짝 줄여 전체 라벨(`R-Call`)을 먼저 보여 주고, 그래도 안 되면 소형 칩(`D` · `B` · `R`) → 아래 공휴일 줄 오른쪽 → 작은 점 순서로 줄입니다. 대소문자 · 공백 · 하이픈은 무시하고 직책을 맞춥니다
+- **월간 위젯 직책별 짧은 배지 (`v1.0.5`)**: 홈 화면 `근무 달력 (월간)` 위젯에도 앱 달력과 똑같은 직책별 짧은 색 배지를 표시합니다 — `TPR Duty` → `Duty`(파랑 `#2563EB`) · `Backroom Duty` → `BR`(청록 `#0F766E`) · `Roll-call notetaker` → `R-Call`(보라 `#7C3AED` · 대문자 C) · `Return` → `Ret`(호박 `#B45309`) · 그 외는 슬레이트 `#475569`, 흰 글씨. 위젯 칸도 날짜 줄 전체 라벨 → 살짝 줄인 전체 라벨(최소 `4.5sp`) → 소형 칩(`D` · `B` · `R` · `RT`) → 아래 공휴일 줄 → 작은 점 순서로 줄여 날짜 숫자 · `오늘` 배지 · 부분 연차/연장 마커 · 공휴일 이름과 겹치지 않습니다. 직책이 여러 개면 대표 배지 하나(+자리가 남으면 `+1`)만 그리고 `OFF` · 빈 날짜 · 직책 없는 날은 표시하지 않으며, `오늘 태스크` 위젯의 `직책 ...` 줄은 그대로입니다
+- **달력 칸 직책별 짧은 배지 (`v1.0.4`, `v1.0.5`에서 월간 위젯에도 표시)**:직책마다 짧은 영문 배지와 색으로 달력 칸에 표시합니다 — `TPR Duty` → `Duty`(파랑) · `Backroom Duty` → `BR`(청록) · `Roll-call notetaker` → `R-Call`(보라) · `Return`(DD/NDD) → `Ret`(호박) · 그 외 실제 엑셀 역할은 짧은 약칭(슬레이트: `Checking/Packing` → `Pack`, `Air Pick` → `Air`, `Stock & P-tag` → `P-tag`, `Hybrid check` → `Hyb`, `SLM` → `SLM`, `TSP Return` → `TSP`, `Local Shortage`/`추가오더` → `Short`, `JIT Hunter` → `JIT`, `SSFA` → `SSFA`, `FS` → `FS`, `TT handover` → `TT`, `Backflow` → `BF`, `CASY` → `CASY`, `Unconfirmed` → `Unc`, `Internal order` → `IO`, 모르는 역할 → `Role`). 하루에 직책이 2건 이상이면 우선순위(`Duty` > `BR` > `R-Call` > `Ret` > 기타)대로 대표 배지 하나를 고르고, 자리가 남을 때만 `+1`을 붙입니다. 자리가 모자라면 글자를 `6sp`까지 살짝 줄여 전체 라벨(`R-Call`)을 먼저 보여 주고, 그래도 안 되면 소형 칩(`D` · `B` · `R`) → 아래 공휴일 줄 오른쪽 → 작은 점 순서로 줄입니다. 대소문자 · 공백 · 하이픈은 무시하고 직책을 맞춥니다
 - **달력 칸 Duty 배지 (`v1.0.3`, `v1.0.4`에서 직책별 짧은 배지로 확장)**: 월간 달력 날짜 칸에 그날 내 개인 직책이 있는 날은 작은 배지를 오른쪽에 표시합니다. 자리가 모자라면 한 글자 소형 칩(`D`) → 아래 공휴일 줄 오른쪽 → 작은 점 순서로 줄여 기존 날짜 · `오늘` 배지 · 부분 연차/연장 마커 · 공휴일 이름 · 근무 시간과 겹치지 않습니다. `OFF` · 빈 날짜 · 직책이 없는 날에는 표시하지 않으며, 날짜를 누르면 열리는 상세 화면의 `오늘 내 직책` · `이 날 내 직책` 카드는 그대로입니다
 - **달력 배경 직접 설정**: `⚙ 설정 · 연동 → 🖼 달력 배경`에서 `달력 워터마크` · `없음 (순백)` · `내 사진 선택` + **투명도 5~40%** 슬라이더(실시간 반영, 위젯에도 적용). 내 사진은 최대 1280px로 축소·EXIF 회전 보정 후 `filesDir/calendar_bg.jpg`에 저장(추가 권한 불필요)
 - **사용 방법 기본 접힘**: 화면 아래 긴 안내 문단은 기본으로 접혀 있고, 얇은 1줄 **`사용 방법 보기 ▾`** 토글을 누르면 펼쳐집니다(`사용 방법 접기 ▴`)
@@ -81,7 +82,7 @@
 
 ## 📦 설치 · 업데이트 방법
 
-1. GitHub Release [`v1.0.4`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.0.4)에서 `work-calendar-debug-v1.0.4.apk`를 내려받아 설치합니다.
+1. GitHub Release [`v1.0.5`](https://github.com/maxkim6571/work-calendar-android/releases/tag/v1.0.5)에서 `work-calendar-debug-v1.0.5.apk`를 내려받아 설치합니다.
 2. 앱을 연 뒤 **⚙ 설정 · 연동 → 🔄 앱 업데이트 확인**을 누르면 다음 업데이트부터 앱 안에서 바로 내려받아 설치할 수 있습니다.
 3. 처음 '알 수 없는 앱 설치' 권한을 물으면 **설정 열기 → 이 앱 허용** 후 앱으로 돌아오면 설치 창이 자동으로 뜹니다.
 4. 같은 고정 서명 키로 서명되어 있어 **삭제 없이 덮어쓰기 설치**가 되며, 저장된 일정 · 색상 · 표시 이름은 그대로 남습니다.
@@ -118,7 +119,7 @@ app/src/main/
 │   ├── AlarmRingService.kt           # v1.0.1 포그라운드 알람 서비스 (화면 켜짐 · 꺼짐 모두 즉시 소리 · 진동 재생)
 │   ├── AlarmRingSession.kt           # 알람 소리 재생 주체 상태(중복 재생 방지) · 알림 액션 라우팅 순수 로직
 │   ├── AppUpdater.kt                 # GitHub Releases 인앱 자동 업데이트
-│   ├── AppChangelog.kt               # 버전 · 업데이트 내역 (v1.0.4 · v1.0.3 · v1.0.2 · v1.0.1 · v1.0.0)
+│   ├── AppChangelog.kt               # 버전 · 업데이트 내역 (v1.0.5 · v1.0.4 · v1.0.3 · v1.0.2 · v1.0.1 · v1.0.0)
 │   ├── CommuteAlarmScheduler.kt      # 출근 알람 · 별도 알람 예약 (AlarmManager)
 │   ├── CommuteAlarmSoundPlayer.kt    # 알람음 재생기 (다단계 폴백)
 │   ├── CommuteAlarmSoundPolicy.kt    # 알람음 설정 · 후보 URI 규칙
@@ -136,11 +137,12 @@ app/src/main/
 │   ├── XlsxTaskParser.kt             # 순수 Kotlin 경량 .xlsx 파서 (시간대별 업무 · 동료 · 하단 직책 표 · 얼리 제외)
 │   ├── DutyMatcher.kt                # 당일 직책 담당자 ↔ 내 이름 매칭 · 직책 시간 표시 (순수 Kotlin)
 │   ├── DutyBadgeLogic.kt             # v1.0.4 달력 칸 직책별 짧은 배지 매핑 · 우선순위 · 자리 선택 (순수 Kotlin)
+│   ├── WidgetDutyBadgeLayout.kt      # v1.0.5 월간 위젯 직책 배지 배치 · 격자 치수 · 겹침 방지 계산 (순수 Kotlin)
 │   ├── NameRoster.kt                 # 이름 선택 명단 정리 · 저장 형식 (순수 Kotlin)
 │   ├── ExcelTaskImporter.kt          # .xlsx 가져오기 인터페이스
 │   ├── ScheduleJsonImporter.kt       # JSON 일정 가져오기
 │   ├── ScheduleModels.kt             # 모델 · 색상 팔레트
-│   ├── WidgetCalendarRenderer.kt     # 월간 위젯 렌더러 (가로 폭 기준 비율 유지 · 메모 점)
+│   ├── WidgetCalendarRenderer.kt     # 월간 위젯 렌더러 (가로 폭 기준 비율 유지 · 메모 점 · v1.0.5 직책 배지)
 │   ├── TodayTaskWidgetRenderer.kt    # 오늘 태스크 위젯 렌더러
 │   ├── LeaveWidgetRenderer.kt        # 연차·병가 위젯 렌더러
 │   ├── WidgetSizing.kt               # 위젯 리사이즈 크기 계산 (세로/가로 옵션 · 픽셀 상한)
@@ -161,6 +163,7 @@ app/src/test/java/com/taehyeon/workcalendar/
 ├── AlarmRingServiceLogicTest.kt      # v1.0.1 알람 서비스 중복 재생 방지 · 알림 액션 · 스누즈 테스트
 ├── PersonalDutyTest.kt               # v1.0.2 하단 직책 표 파싱 · 이름 매칭 · 얼리 제외 · 직책 저장/병합 테스트
 ├── DutyBadgeTest.kt                  # v1.0.4 직책별 짧은 배지 매핑 · 우선순위 · 겹침 방지 · 자리 선택 테스트
+├── WidgetDutyBadgeTest.kt            # v1.0.5 월간 위젯 직책 배지 배치 · 격자 치수 · 폭별 시뮬레이션 테스트
 └── ...                               # 화면 · 가져오기 · 스와이프 등 나머지 단위 테스트
 ```
 

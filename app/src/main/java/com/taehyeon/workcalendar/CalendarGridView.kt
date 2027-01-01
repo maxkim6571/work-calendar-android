@@ -387,7 +387,16 @@ class CalendarGridView @JvmOverloads constructor(
                     paint.color = withAlpha(badge.color, alpha)
                     canvas.drawCircle(edge - dotD / 2f, cy, dotD / 2f, paint)
                 } else {
-                    val variant = variants.firstOrNull { it.first == place.label }
+                    // v1.0.5: 같은 라벨의 full 후보가 기본 크기 · 줄인 크기로 둘 다 있을 수 있으므로
+                    //  chooseFrom 이 고른 줄의 남은 폭 안에 들어가는 첫 후보(목록 순서)를 그립니다.
+                    //  라벨만으로 찾으면 줄인 전체 라벨(R-Call 등) 대신 기본 크기를 골라 칸 밖으로 넘칠 수 있습니다.
+                    val rowSpace = if (onDateRow) dateRowSpace else secondRowSpace
+                    val variant = if (place.label == badge.compact && place.label != badge.label) {
+                        null
+                    } else {
+                        variants.firstOrNull { it.first == place.label && it.third <= rowSpace + dp(0.01f) }
+                            ?: variants.firstOrNull { it.first == place.label }
+                    }
                     val textSize = variant?.second ?: baseTextSize
                     val bw = variant?.third ?: compactBadgeW
                     val rowH = if (onDateRow) dateRowH else holRowH
