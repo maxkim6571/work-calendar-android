@@ -35,6 +35,13 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!--
+      v1.0.1 포그라운드 알람 서비스(AlarmRingService): 화면이 켜져 있어도 알람 소리 · 진동을
+      즉시 재생하기 위해 mediaPlayback 타입 포그라운드 서비스를 사용합니다. (Android 9+ 타입, Android 14+ 권한)
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -97,10 +104,16 @@
             android:taskAffinity=""
             android:theme="@style/Theme.WorkCalendar" />
 
-        <!-- v1.2.8 출근 알람 수신기 (실제 알람 · 테스트 알람 · 5분 뒤 다시 울림 · 알림 끄기 액션) -->
+        <!-- v1.2.8 출근 알람 수신기 (실제 알람 · 테스트 알람 · 5분 뒤 다시 울림 · 알림 끄기 · 5분 뒤 액션) -->
         <receiver
             android:name=".CommuteAlarmReceiver"
             android:exported="false" />
+
+        <!-- v1.0.1 포그라운드 알람 울림 서비스 (화면이 켜져 있어도 소리 · 진동 즉시 재생 · 알림 액션) -->
+        <service
+            android:name=".AlarmRingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- v1.2.8 재부팅 · 앱 업데이트 후 다음 출근 알람 1건 자동 재예약 -->
         <receiver

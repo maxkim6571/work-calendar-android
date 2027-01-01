@@ -298,7 +298,8 @@ class V127FeaturesTest {
 
     @Test
     fun changelog_firstReleaseMentionsCalendarBackgroundMemoWidgetsFeedback() {
-        val entry = AppChangelog.ENTRIES.first { it.version == AppChangelog.currentVersion }
+        // 기능 전체 소개는 v1.0.0 첫 출시 항목에 있습니다. (v1.0.1 은 화면 켜짐 알람 수정 안내)
+        val entry = AppChangelog.ENTRIES.first { it.version == "1.0.0" }
         val text = entry.items.joinToString("\n")
         assertTrue(text.contains("달력 배경"))
         assertTrue(text.contains("메모"))

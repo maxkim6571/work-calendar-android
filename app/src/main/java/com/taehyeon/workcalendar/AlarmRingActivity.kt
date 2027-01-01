@@ -263,6 +263,19 @@ class AlarmRingActivity : AppCompatActivity() {
 
     private fun startAlarmSound() {
         val settings = UserPrefs.get(this).commuteAlarmSettings()
+        // v1.0.1: 포그라운드 알람 서비스가 이미 소리 · 진동을 재생 중이면 중복 재생하지 않고 UI · 버튼만 연동합니다.
+        if (!AlarmRingSession.claimForActivity()) {
+            soundPlayer = null
+            val outcome = AlarmRingService.lastOutcome
+            val notice = outcome?.let { CommuteAlarmSoundPolicy.fallbackNotice(settings, it) }
+            if (notice != null) {
+                fallbackNoticeRef?.let {
+                    it.text = notice
+                    it.visibility = View.VISIBLE
+                }
+            }
+            return
+        }
         val player = CommuteAlarmSoundPlayer(this)
         val outcome = player.start(settings, vibrate = settings.vibrate)
         soundPlayer = player
@@ -289,12 +302,18 @@ class AlarmRingActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         soundPlayer = null
+        AlarmRingSession.releaseFromActivity()
         CommuteAlarmNotifier.cancel(this)
+        // v1.0.1: 포그라운드 알람 서비스가 소리를 재생 중이면 함께 종료합니다.
+        try {
+            AlarmRingService.stop(this)
+        } catch (_: Exception) {
+        }
         try {
             if (snooze) {
                 CommuteAlarmScheduler.scheduleSnooze(
                     this,
-                    label = alarmLabel.ifBlank { if (alarmIsCustom) CustomAlarmLogic.DEFAULT_LABEL else "5분 뒤 다시 울림" },
+                    label = AlarmRingActionLogic.snoozeLabel(alarmLabel, alarmIsCustom),
                     custom = alarmIsCustom,
                     summary = alarmSummary
                 )
@@ -319,6 +338,8 @@ class AlarmRingActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         soundPlayer = null
+        // 이 화면이 직접 소리를 재생하던 상태였다면 풀어 줍니다. (서비스가 재생 중이면 서비스는 그대로 유지)
+        AlarmRingSession.releaseFromActivity()
         super.onDestroy()
     }
 }

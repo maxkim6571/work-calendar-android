@@ -319,7 +319,8 @@ class CommuteAlarmSoundFallbackTest {
 
     @Test
     fun changelog_firstReleaseMentionsAlarmSoundOptions() {
-        val entry = AppChangelog.ENTRIES.first { it.version == AppChangelog.currentVersion }
+        // 알람음 선택 · 볼륨 슬라이더 소개는 v1.0.0 첫 출시 항목에 있습니다.
+        val entry = AppChangelog.ENTRIES.first { it.version == "1.0.0" }
         val text = entry.items.joinToString("\n")
         assertTrue(text.contains("알람음"))
         assertTrue(text.contains("기본 벨소리"))

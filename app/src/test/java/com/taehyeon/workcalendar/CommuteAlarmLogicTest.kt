@@ -462,8 +462,9 @@ class CommuteAlarmLogicTest {
 
     @Test
     fun changelog_firstReleaseMentionsCommuteAlarmFeatures() {
-        val entry = AppChangelog.ENTRIES.first { it.version == AppChangelog.currentVersion }
-        assertEquals(AppChangelog.currentVersion, entry.version)
+        // 기능 전체 소개는 v1.0.0 첫 출시 항목에 있습니다. (v1.0.1 은 화면 켜짐 알람 수정 안내)
+        val entry = AppChangelog.ENTRIES.first { it.version == "1.0.0" }
+        assertEquals("1.0.0", entry.version)
         val text = entry.items.joinToString("\n")
         assertTrue(text.contains("출근 알람"))
         assertTrue(text.contains("시간 추가"))

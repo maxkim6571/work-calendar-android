@@ -30,6 +30,8 @@ object CommuteAlarmScheduler {
     const val ACTION_SNOOZE = "com.taehyeon.workcalendar.action.COMMUTE_ALARM_SNOOZE"
     /** 알림의 「끄기」 액션 → 수신기가 알림 취소 · 재예약 · 울리는 화면 정지를 처리합니다. */
     const val ACTION_STOP_RINGING = "com.taehyeon.workcalendar.action.COMMUTE_ALARM_STOP_RINGING"
+    /** v1.0.1 알림의 「5분 뒤」 액션 → 수신기가 울림을 멈추고 5분 뒤 스누즈를 예약합니다. (예약된 스누즈 ACTION_SNOOZE 와는 다른 action) */
+    const val ACTION_SNOOZE_RINGING = "com.taehyeon.workcalendar.action.COMMUTE_ALARM_SNOOZE_RINGING"
     /** 울리는 중인 AlarmRingActivity 를 즉시 정지시키는 앱 내부 방송. */
     const val ACTION_RING_STOP = "com.taehyeon.workcalendar.action.COMMUTE_ALARM_RING_STOP"
     /** v1.3.8 별도 알람(반복 · 1회성) 울림 — 출근 알람과 다른 action · requestCode 로 따로 예약합니다. */
@@ -335,11 +337,16 @@ object CommuteAlarmScheduler {
 
     /**
      * 지금 울리고 있는 알람을 즉시 멈춥니다(소리 · 진동 · 알림 취소).
-     * AlarmRingActivity 가 떠 있으면 ACTION_RING_STOP 방송으로 소리를 끄고 화면을 닫습니다.
+     *  - v1.0.1: 포그라운드 알람 서비스([AlarmRingService])도 함께 종료해 소리 · 진동 · WakeLock 을 정리합니다.
+     *  - AlarmRingActivity 가 떠 있으면 ACTION_RING_STOP 방송으로 화면을 닫습니다.
      */
     fun stopRingingNow(context: Context) {
         val app = context.applicationContext
         CommuteAlarmNotifier.cancel(app)
+        try {
+            AlarmRingService.stop(app)
+        } catch (_: Exception) {
+        }
         try {
             app.sendBroadcast(Intent(ACTION_RING_STOP).setPackage(app.packageName))
         } catch (_: Exception) {

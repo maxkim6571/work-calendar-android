@@ -89,19 +89,22 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun changelog_listsFirstReleaseOnly() {
-        // v1.0.0 첫 공식 출시 — 업데이트 내역에는 첫 출시 v1.0.0 항목 하나만 담습니다.
+    fun changelog_listsCurrentAndFirstRelease() {
+        // v1.0.1 화면 켜짐 알람 수정 · v1.0.0 첫 공식 출시만 담습니다. (지난 1.2.x · 1.3.x 내역 없음)
         val versions = AppChangelog.ENTRIES.map { it.version }
-        assertEquals(listOf("1.0.0"), versions)
+        assertEquals(listOf("1.0.1", "1.0.0"), versions)
         assertEquals(AppChangelog.currentVersion, versions.first())
-        val entry = AppChangelog.ENTRIES.single()
+        val entry = AppChangelog.ENTRIES.first()
         assertEquals("2027-01-01", entry.date)
         assertTrue(entry.title.isNotBlank())
         assertTrue("항목이 비어 있으면 안 됩니다", entry.items.isNotEmpty())
-        // 지난 버전 표기 · 내역이 남아 있지 않아야 합니다.
-        for (old in listOf("1.1", "1.2", "1.3")) {
-            for (text in listOf(entry.title) + entry.items) {
-                assertFalse("첫 출시 안내에 지난 버전 표기가 남아 있으면 안 됩니다: $text", text.contains(old))
+        // 지난 버전 표기 · 내역 · 숫자 10 이 남아 있지 않아야 합니다.
+        for (e in AppChangelog.ENTRIES) {
+            for (text in listOf(e.version, e.date, e.title) + e.items) {
+                for (old in listOf("1.1", "1.2", "1.3")) {
+                    assertFalse("업데이트 내역에 지난 버전 표기가 남아 있으면 안 됩니다: $text", text.contains(old))
+                }
+                assertFalse("업데이트 내역에 숫자 10 이 남아 있으면 안 됩니다: $text", text.contains("10"))
             }
         }
         assertEquals("2027-01-01", AppChangelog.buildDate)

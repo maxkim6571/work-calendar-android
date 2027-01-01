@@ -10,9 +10,12 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 
 /**
- * v1.2.8 출근 알람 알림 · 잠금화면 전체 화면 인텐트.
- *  - 알림 채널은 IMPORTANCE_HIGH + 소리 없음(소리는 AlarmRingActivity 가 MediaPlayer 로 직접 재생).
+ * 출근 알람 · 별도 알람 알림 · 잠금화면 전체 화면 인텐트.
+ *
+ *  - 알림 채널은 IMPORTANCE_HIGH + 알림 자체 소리 없음(소리는 [AlarmRingService] 또는 폴백 시 [AlarmRingActivity] 가
+ *    `USAGE_ALARM` 으로 직접 재생).
  *  - 잠금화면 · 화면 꺼짐 상태에서도 알람 화면이 바로 뜨도록 fullScreenIntent 를 붙입니다.
+ *  - v1.0.1: 상단 알림에서도 바로 「끄기」 · 「5분 뒤」를 누를 수 있도록 두 액션을 붙입니다.
  */
 object CommuteAlarmNotifier {
 
@@ -20,6 +23,7 @@ object CommuteAlarmNotifier {
     const val NOTIFICATION_ID = 8801
     private const val REQ_FULLSCREEN = 8802
     private const val REQ_STOP = 8803
+    private const val REQ_SNOOZE = 8804
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -31,7 +35,7 @@ object CommuteAlarmNotifier {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "근무표 출근 알람과 별도 알람(반복 · 1회성)"
-            setSound(null, null) // 소리는 AlarmRingActivity 에서 직접 재생
+            setSound(null, null) // 소리는 알람 서비스 · 울림 화면에서 직접 재생
             enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setShowBadge(false)
@@ -39,14 +43,16 @@ object CommuteAlarmNotifier {
         nm.createNotificationChannel(channel)
     }
 
-    fun show(
+    /** 알람 알림을 만듭니다. 포그라운드 서비스의 startForeground · 폴백 알림 표시에 함께 씁니다. */
+    fun build(
         context: Context,
         ringIntent: Intent,
         isTest: Boolean,
         isSnooze: Boolean,
         label: String,
-        isCustom: Boolean = false
-    ) {
+        isCustom: Boolean = false,
+        customSummary: String = ""
+    ): Notification {
         val app = context.applicationContext
         ensureChannel(app)
         val title = when {
@@ -64,7 +70,15 @@ object CommuteAlarmNotifier {
             action = CommuteAlarmScheduler.ACTION_STOP_RINGING
         }
         val stopPi = PendingIntent.getBroadcast(app, REQ_STOP, stopIntent, flags)
-        val notification = NotificationCompat.Builder(app, CHANNEL_ID)
+        // v1.0.1 알림 상단의 「5분 뒤」 액션: 소리 · 진동 즉시 정지 + 5분 뒤 다시 울림 예약
+        val snoozeIntent = Intent(app, CommuteAlarmReceiver::class.java).apply {
+            action = CommuteAlarmScheduler.ACTION_SNOOZE_RINGING
+            putExtra(CommuteAlarmScheduler.EXTRA_SHIFT_LABEL, label)
+            putExtra(CommuteAlarmScheduler.EXTRA_CUSTOM, isCustom)
+            putExtra(CommuteAlarmScheduler.EXTRA_CUSTOM_SUMMARY, customSummary)
+        }
+        val snoozePi = PendingIntent.getBroadcast(app, REQ_SNOOZE, snoozeIntent, flags)
+        return NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_alarm_notify)
             .setContentTitle(title)
             .setContentText(text)
@@ -74,11 +88,28 @@ object CommuteAlarmNotifier {
             .setFullScreenIntent(pi, true)
             .setContentIntent(pi)
             .addAction(0, "끄기", stopPi)
+            .addAction(0, "5분 뒤", snoozePi)
             .setOngoing(true)
             .setAutoCancel(false)
             .setShowWhen(true)
             .setWhen(System.currentTimeMillis())
             .build()
+    }
+
+    /**
+     * 일반 알림으로 표시합니다. (v1.0.1 포그라운드 서비스 시작이 실패한 폴백 경로에서만 사용)
+     */
+    fun show(
+        context: Context,
+        ringIntent: Intent,
+        isTest: Boolean,
+        isSnooze: Boolean,
+        label: String,
+        isCustom: Boolean = false,
+        customSummary: String = ""
+    ) {
+        val app = context.applicationContext
+        val notification = build(app, ringIntent, isTest, isSnooze, label, isCustom, customSummary)
         try {
             val nm = app.getSystemService(NotificationManager::class.java) ?: return
             nm.notify(NOTIFICATION_ID, notification)
