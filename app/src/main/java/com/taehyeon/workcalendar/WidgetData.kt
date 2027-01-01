@@ -17,7 +17,9 @@ data class TodayTaskWidgetData(
     val kindType: String,
     val timeline: List<TodayTaskRow>,
     val memoLine: String?,
-    val hasTasks: Boolean
+    val hasTasks: Boolean,
+    /** v1.0.2: 오늘 내 당일 직책 한 줄 (없으면 null) */
+    val dutyLine: String? = null
 )
 
 /** 연차·병가 위젯에 그릴 데이터 (v1.2.7). */
@@ -77,7 +79,8 @@ object WidgetData {
             kindType = day?.type.orEmpty(),
             timeline = rows,
             memoLine = MemoJson.oneLine(day?.memo),
-            hasTasks = rows.isNotEmpty()
+            hasTasks = rows.isNotEmpty(),
+            dutyLine = DutyMatcher.summary(day?.duties ?: emptyList()).ifBlank { null }
         )
     }
 

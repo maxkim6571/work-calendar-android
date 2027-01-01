@@ -166,8 +166,42 @@ class WorkDataRepository private constructor(context: Context) {
             leaveStart = optStringOrNull(obj, "leaveStart"),
             leaveEnd = optStringOrNull(obj, "leaveEnd"),
             overtimeHours = optDoubleOrNull(obj, "overtimeHours"),
-            memo = MemoJson.readMemo(obj)
+            memo = MemoJson.readMemo(obj),
+            duties = parseDuties(obj.optJSONArray("duties"))
         )
+    }
+
+    /** v1.0.2: 예전 저장 파일에는 duties 가 없을 수 있으니 없으면 빈 목록으로 읽습니다. */
+    private fun parseDuties(arr: JSONArray?): List<PersonalDuty> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<PersonalDuty>()
+        for (i in 0 until arr.length()) {
+            val d = arr.optJSONObject(i) ?: continue
+            val role = d.optString("role", "").trim()
+            if (role.isEmpty()) continue
+            out.add(
+                PersonalDuty(
+                    role = role,
+                    time = d.optString("time", "").trim(),
+                    section = d.optString("section", "").trim(),
+                    group = d.optString("group", "").trim()
+                )
+            )
+        }
+        return out
+    }
+
+    private fun dutiesToJson(list: List<PersonalDuty>): JSONArray {
+        val arr = JSONArray()
+        for (d in list) {
+            val o = JSONObject()
+            o.put("role", d.role)
+            if (d.time.isNotBlank()) o.put("time", d.time)
+            if (d.section.isNotBlank()) o.put("section", d.section)
+            if (d.group.isNotBlank()) o.put("group", d.group)
+            arr.put(o)
+        }
+        return arr
     }
 
     private fun optDoubleOrNull(obj: JSONObject, key: String): Double? {
@@ -234,6 +268,8 @@ class WorkDataRepository private constructor(context: Context) {
         d.overtimeHours?.let { if (it > 0.0) o.put("overtimeHours", it) }
         // v1.2.7: 메모도 값이 있을 때만 저장 → 기존 schedule_user.json과 완전 호환
         MemoJson.putMemo(o, d.memo)
+        // v1.0.2: 당일 개인 직책도 값이 있을 때만 저장 → 예전 저장 파일과 완전 호환
+        if (d.duties.isNotEmpty()) o.put("duties", dutiesToJson(d.duties))
         return o
     }
 

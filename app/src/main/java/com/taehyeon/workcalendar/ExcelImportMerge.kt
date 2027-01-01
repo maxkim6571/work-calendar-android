@@ -53,7 +53,9 @@ object ExcelImportMerge {
                 // existing.copy(...) 는 메모(memo)를 그대로 보존합니다.
                 out[ds] = ex.copy(
                     tasks = if (incoming.tasks.isNotEmpty() || hasShift) incoming.tasks else ex.tasks,
-                    coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else ex.coworkers
+                    coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else ex.coworkers,
+                    // v1.0.2: 당일 개인 직책은 엑셀 내용을 그대로 따릅니다(없으면 목록 비움).
+                    duties = incoming.duties
                 )
                 continue
             }
@@ -68,14 +70,16 @@ object ExcelImportMerge {
                     coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else (ex?.coworkers ?: emptyList()),
                     original = baseline,
                     userEdited = false,
-                    memo = MemoJson.mergeMemo(incoming.memo, ex?.memo)
+                    memo = MemoJson.mergeMemo(incoming.memo, ex?.memo),
+                    duties = incoming.duties
                 )
                 if (ex == null || ex.type != incoming.type || ex.time != incoming.time) updatedShifts++
             } else {
                 if (ex != null) {
                     out[ds] = ex.copy(
                         tasks = ex.tasks,
-                        coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else ex.coworkers
+                        coworkers = if (incoming.coworkers.isNotEmpty()) incoming.coworkers else ex.coworkers,
+                        duties = incoming.duties
                     )
                 } else {
                     out[ds] = DayInfo(
@@ -85,7 +89,8 @@ object ExcelImportMerge {
                         coworkers = incoming.coworkers,
                         original = null,
                         userEdited = false,
-                        memo = MemoJson.mergeMemo(incoming.memo, null)
+                        memo = MemoJson.mergeMemo(incoming.memo, null),
+                        duties = incoming.duties
                     )
                 }
             }

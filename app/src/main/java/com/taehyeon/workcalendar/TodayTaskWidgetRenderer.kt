@@ -98,10 +98,11 @@ object TodayTaskWidgetRenderer {
         text.textSize = fittedSize
         drawCenteredY(canvas, ellipsize(data.shiftText, text, pillW - pillH * 0.6f), pillRect.centerX(), pillRect.centerY(), text, true)
 
-        // ── 하단: 메모 1줄 ──
+        // ── 하단: 개인 직책 1줄 · 메모 1줄 ──
         val memoH = if (data.memoLine != null) maxOf(wf * 0.075f, density * 20f) else 0f
+        val dutyH = if (data.dutyLine != null) maxOf(wf * 0.075f, density * 20f) else 0f
         val timelineTop = pillTop + pillH + maxOf(wf * 0.025f, density * 6f)
-        val timelineBottom = hf - pad - wf * 0.02f - memoH
+        val timelineBottom = hf - pad - wf * 0.02f - memoH - dutyH
 
         // ── 타임라인 ──
         val rows = data.timeline.take(MAX_ROWS)
@@ -144,6 +145,26 @@ object TodayTaskWidgetRenderer {
                     text.textSize = nameSize
                     drawCenteredY(canvas, ellipsize(row.name, text, nameMaxW), nameLeft, rect.centerY(), text, false)
                 }
+            }
+        }
+
+        // ── 당일 내 직책 1줄 (v1.0.2) ──
+        if (data.dutyLine != null) {
+            val dutyCy = hf - pad - wf * 0.02f - memoH - dutyH / 2f
+            val chipH = dutyH * 0.82f
+            val chipRect = RectF(contentLeft, dutyCy - chipH / 2f, contentRight, dutyCy + chipH / 2f)
+            paint.style = Paint.Style.FILL
+            paint.color = WcColors.TPR.bg
+            canvas.drawRoundRect(chipRect, chipH * 0.28f, chipH * 0.28f, paint)
+            text.typeface = bold
+            text.color = WcColors.TPR.text
+            val dutySize = minOf(wf * 0.036f, density * 13f, chipH * 0.62f)
+            text.textSize = dutySize
+            val dutyText = "직책 " + data.dutyLine
+            val dutyLeft = contentLeft + chipH * 0.32f
+            val dutyMaxW = contentRight - chipH * 0.32f - dutyLeft
+            if (dutyMaxW > density * 8f) {
+                drawCenteredY(canvas, ellipsize(dutyText, text, dutyMaxW), dutyLeft, dutyCy, text, false)
             }
         }
 

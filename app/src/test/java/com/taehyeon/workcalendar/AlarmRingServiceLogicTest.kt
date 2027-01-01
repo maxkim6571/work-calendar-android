@@ -157,8 +157,8 @@ class AlarmRingServiceLogicTest {
 
     @Test
     fun changelog_currentVersionDescribesScreenOnAlarmFixAndNotificationActions() {
-        assertEquals("1.0.1", AppChangelog.currentVersion)
-        val entry = AppChangelog.ENTRIES.first { it.version == AppChangelog.currentVersion }
+        assertEquals("1.0.2", AppChangelog.currentVersion)
+        val entry = AppChangelog.ENTRIES.first { it.version == "1.0.1" }
         val text = entry.items.joinToString("\n")
         assertTrue(text.contains("화면이 켜져"))
         assertTrue(text.contains("즉시 울려요"))

@@ -234,8 +234,10 @@ class ExcelImportTest {
 
     @Test
     fun parseWorkbook_candidateNames_areDistinctSortedAndSkipPlaceholder() {
+        // v1.0.2: 이름 선택 후보에서 얼리(E) 근무자(동료다라)는 빠집니다.
         val out = XlsxTaskParser.parseWorkbook(ByteArrayInputStream(buildWorkbook(sampleSheets())), "")
-        assertEquals(listOf("동료가나", "동료다라", "홍길동(테스트)"), out.candidateNames)
+        assertEquals(listOf("동료가나", "홍길동(테스트)"), out.candidateNames)
+        assertEquals(listOf("동료다라"), out.earlyNames)
     }
 
     @Test
@@ -274,7 +276,7 @@ class ExcelImportTest {
         // 명단에 없는 이름 → 못 찾음 (명단 후보는 그대로 돌려줌)
         val none = XlsxTaskParser.parseWorkbook(ByteArrayInputStream(bytes), "없는사람")
         assertNull(none.matchedName)
-        assertEquals(listOf("동료가나", "동료다라", "홍길동(테스트)"), none.candidateNames)
+        assertEquals(listOf("동료가나", "홍길동(테스트)"), none.candidateNames)
     }
 
     @Test

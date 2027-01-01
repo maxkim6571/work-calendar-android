@@ -24,8 +24,20 @@ object AppChangelog {
     /** 이 버전의 배포 날짜 (build.gradle.kts 의 BUILD_DATE). */
     val buildDate: String get() = BuildConfig.BUILD_DATE
 
-    /** v1.0.1 화면 켜짐 알람 수정 + v1.0.0 첫 공식 출시 안내만 담습니다. */
+    /** v1.0.2 당일 내 직책 · 이름 선택 · 얼리 제외 + v1.0.1 화면 켜짐 알람 수정 + v1.0.0 첫 공식 출시 안내만 담습니다. */
     val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.0.2",
+            date = "2027-01-01",
+            title = "당일 내 직책 표시 · 이름 선택 · 얼리 제외",
+            items = listOf(
+                "🧑‍💼 엑셀 아래 직책 표에서 그날 내 직책(역할 · 시간)을 읽어 '시간대별 업무' 맨 위에 카드로 보여 줘요 — TPR Duty · Return · Backroom Duty · Checking/Packing · Roll-call notetaker 등",
+                "🧩 오늘 태스크 위젯에도 내 직책을 한 줄로 보여 줘요",
+                "👤 내 이름은 직접 적지 않고 엑셀 명단에서 선택해요 — 실시간 검색과 스크롤 목록, 얼리(E) 근무자는 모두 제외",
+                "📋 마지막으로 가져온 엑셀의 이름 명단을 기억해 설정의 '내 이름'에서 언제든 다시 고를 수 있어요",
+                "💾 날짜별로 저장되는 일정에 당일 직책도 함께 저장돼요"
+            )
+        ),
         ChangelogEntry(
             version = "1.0.1",
             date = "2027-01-01",

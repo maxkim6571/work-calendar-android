@@ -15,6 +15,15 @@ data class Coworker(
     val tasks: List<TaskItem> = emptyList()
 )
 
+/** v1.0.2: 당일 하단 직책 표에서 읽은 내 개인 직책 한 건 (예: role="TPR Duty", time="13-19", section="Transport Room") */
+data class PersonalDuty(
+    val role: String = "",
+    val time: String = "",
+    val section: String = "",
+    /** 직책 표 안의 소제목(예: "Backroom", "SAFETY CHECK"). 없으면 빈 값. */
+    val group: String = ""
+)
+
 /** 원래 스케줄(되돌리기 기준) */
 data class DayRef(
     val type: String = "",
@@ -38,7 +47,9 @@ data class DayInfo(
     /** v1.2.6: 연장근무 시간(시간 단위, 예: 2.0 = 2시간). 근무일 추가 근무나 단독 연장근무에 씁니다. */
     val overtimeHours: Double? = null,
     /** v1.2.7: 날짜별 메모(당일 이슈 · 특이사항 · 인수인계). null/빈 값이면 저장하지 않습니다. */
-    val memo: String? = null
+    val memo: String? = null,
+    /** v1.0.2: 데일리태스크 엑셀 하단 직책 표에서 읽은 내 당일 직책(없으면 빈 목록). 예전 저장 데이터와 호환됩니다. */
+    val duties: List<PersonalDuty> = emptyList()
 )
 
 /** 업무별 같이 하는 동료 (Muse의 kd 로직과 동일) */

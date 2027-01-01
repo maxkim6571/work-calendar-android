@@ -47,14 +47,32 @@ object XlsxTaskParser {
     private val TPR_OPS = listOf("팔타", "엘베", "롤테", "상하차", "리턴", "TPR")
     private val SHIP_OPS = listOf("리치", "리플", "트랜스", "카발", "엘베")
 
+    // v1.0.2: 하단 직책 표(개인 직책 박스) 파싱용 상수
+    private val DUTY_SECTIONS = setOf("inbound", "transport room", "sales location management", "picking")
+    private val TIME_MID = Regex("^\\d{1,2}(:\\d{2})?\\s*[-~]\\s*\\d{1,2}(:\\d{2})?$")
+    private val DUTY_MID_CODES = setOf("DD", "NDD")
+    private val HANGUL = Regex("[가-힣]")
+
     private data class Cell(val text: String, val numeric: Double?)
+    private data class MergeRange(val r1: Int, val c1: Int, val r2: Int, val c2: Int)
+    private class Sheet(val rows: Map<Int, Map<Int, Cell>>, val merges: List<MergeRange>)
+    private data class Region(val r1: Int, val c1: Int, val r2: Int, val c2: Int, val text: String)
+    private data class DutyAssignment(
+        val role: String,
+        val mid: String,
+        val assignee: String,
+        val section: String,
+        val group: String
+    )
+    private data class OpenLabel(val role: String, val c1: Int, val c2: Int, val row: Int)
     private data class Run(var start: Int, var end: Int, val label: String)
     private class Person(
         val name: String,
         val shift: String,
         val timeText: String,
         val declared: IntArray?,
-        val runs: List<Run>
+        val runs: List<Run>,
+        var group: String? = null
     )
 
     /**
@@ -68,7 +86,10 @@ object XlsxTaskParser {
         val days: Map<String, DayInfo>,
         val requestedName: String,
         val matchedName: String?,
-        val candidateNames: List<String>
+        /** 내 이름을 못 찾았을 때 고르는 이름 후보(얼리 E 근무자 제외, 중복 제거, 가나다순). */
+        val candidateNames: List<String>,
+        /** v1.0.2: 이 워크북에서 얼리(E) 근무로 판별돼 명단에서 뺀 이름들(선택 팝업 안전 필터용). */
+        val earlyNames: List<String> = emptyList()
     )
 
     /**
@@ -91,21 +112,24 @@ object XlsxTaskParser {
         val sheets = parseWorkbookSheets(wb)
         val out = LinkedHashMap<String, DayInfo>()
         val candidates = HashSet<String>()
+        val early = HashSet<String>()
         var matched: String? = null
         for ((sheetName, rid) in sheets) {
             if (!DATE_SHEET.matches(sheetName)) continue
             val path = rels[rid]?.let { resolveTarget(it) } ?: continue
             val bytes = entries[path] ?: continue
-            val sheet = parseDateSheet(bytes, shared, targetName, candidates) ?: continue
+            val sheet = parseDateSheet(bytes, shared, targetName, candidates, early) ?: continue
             out["20$sheetName"] = sheet.day
             if (matched == null && sheet.matchedName != null) matched = sheet.matchedName
         }
         val ordered = candidates.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
+        val orderedEarly = early.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
         return WorkbookParse(
             days = out,
             requestedName = targetName.trim(),
             matchedName = matched,
-            candidateNames = ordered
+            candidateNames = ordered,
+            earlyNames = orderedEarly
         )
     }
 
@@ -255,8 +279,35 @@ object XlsxTaskParser {
         return d.toString()
     }
 
-    private fun parseRows(bytes: ByteArray, shared: List<String>): Map<Int, Map<Int, Cell>> {
+    private fun refToRowCol(ref: String): Pair<Int, Int>? {
+        var c = 0
+        var i = 0
+        while (i < ref.length && (ref[i] in 'A'..'Z' || ref[i] in 'a'..'z')) {
+            val ch = ref[i].uppercaseChar()
+            c = c * 26 + (ch - 'A' + 1)
+            i++
+        }
+        if (c <= 0 || i >= ref.length) return null
+        val r = ref.substring(i).toIntOrNull() ?: return null
+        return r to c
+    }
+
+    private fun parseMergeRef(ref: String?): MergeRange? {
+        if (ref.isNullOrBlank()) return null
+        val parts = ref.split(':')
+        val a = refToRowCol(parts[0]) ?: return null
+        val b = if (parts.size >= 2) refToRowCol(parts[1]) ?: return null else a
+        val r1 = minOf(a.first, b.first)
+        val r2 = minOf(maxOf(a.first, b.first), MAX_ROW)
+        val c1 = minOf(a.second, b.second)
+        val c2 = minOf(maxOf(a.second, b.second), MAX_COL)
+        if (r1 < 1 || c1 < 1 || r1 > r2 || c1 > c2) return null
+        return MergeRange(r1, c1, r2, c2)
+    }
+
+    private fun parseSheet(bytes: ByteArray, shared: List<String>): Sheet {
         val rows = HashMap<Int, HashMap<Int, Cell>>()
+        val merges = ArrayList<MergeRange>()
         val p = newParser(bytes)
         var curRow = -1
         var curRowMap: HashMap<Int, Cell>? = null
@@ -273,6 +324,7 @@ object XlsxTaskParser {
         while (ev != XmlPullParser.END_DOCUMENT) {
             when (ev) {
                 XmlPullParser.START_TAG -> when (p.name) {
+                    "mergeCell" -> parseMergeRef(attr(p, "ref"))?.let { merges.add(it) }
                     "row" -> {
                         val r = attr(p, "r")?.toIntOrNull() ?: (curRow + 1)
                         curRow = r
@@ -342,7 +394,7 @@ object XlsxTaskParser {
             }
             ev = p.next()
         }
-        return rows
+        return Sheet(rows, merges)
     }
 
     // ── 날짜 시트 파싱 ──
@@ -353,9 +405,11 @@ object XlsxTaskParser {
         bytes: ByteArray,
         shared: List<String>,
         targetName: String = "",
-        candidateNames: MutableSet<String>? = null
+        candidateNames: MutableSet<String>? = null,
+        earlyNames: MutableSet<String>? = null
     ): SheetResult? {
-        val rows = parseRows(bytes, shared)
+        val sheet = parseSheet(bytes, shared)
+        val rows = sheet.rows
 
         // 레이아웃 찾기: 1~7행에서 Shift / Name 열 위치
         var hr = -1
@@ -439,12 +493,6 @@ object XlsxTaskParser {
             people.add(Person(name, shift, timeText, declared, runs))
         }
 
-        if (candidateNames != null) {
-            for (p in people) {
-                if (p.name.isNotBlank() && !SKIP_NAMES.contains(p.name)) candidateNames.add(p.name)
-            }
-        }
-
         val target = findTarget(people, targetName)
         var tasks: List<TaskItem> = emptyList()
         var dayType = ""
@@ -503,13 +551,204 @@ object XlsxTaskParser {
                 cwTime = "${fmtMin(tm[0])}~${fmtMin(tm[1])}"
             }
             val group = classifyCoworker(p.shift, cwTasks)
+            p.group = group
             coworkers.add(Coworker(p.name, p.shift, cwTime, group, cwTasks))
         }
 
+        // v1.0.2: 이름 선택 후보에서 얼리(E) 근무자를 모두 뺍니다. (구형·신형 레이아웃 공통)
+        if (candidateNames != null || earlyNames != null) {
+            for (p in people) {
+                val nm = p.name.trim()
+                if (nm.isEmpty() || SKIP_NAMES.contains(nm)) continue
+                if (isEarlyShiftWorker(p.shift, p.group, p.declared)) {
+                    earlyNames?.add(nm)
+                } else {
+                    candidateNames?.add(nm)
+                }
+            }
+        }
+
+        // v1.0.2: 하단 개인 직책 표에서 내 당일 직책을 뽑습니다.
+        val myKeys = ArrayList<String>()
+        if (targetName.isNotBlank()) myKeys.add(targetName.trim())
+        if (target != null && target.name.isNotBlank()) myKeys.add(target.name.trim())
+        val duties: List<PersonalDuty> = if (myKeys.isEmpty()) emptyList() else {
+            parseDutyAssignments(sheet, hr)
+                .filter { a -> myKeys.any { k -> DutyMatcher.matches(k, a.assignee) } }
+                .map { a -> PersonalDuty(role = a.role, time = a.mid, section = a.section, group = a.group) }
+                .distinct()
+        }
+
         return SheetResult(
-            day = DayInfo(type = dayType, time = dayTime, tasks = tasks, coworkers = coworkers),
+            day = DayInfo(type = dayType, time = dayTime, tasks = tasks, coworkers = coworkers, duties = duties),
             matchedName = target?.name
         )
+    }
+
+    // ── v1.0.2: 하단 개인 직책 표(직책 박스) 파싱 ──
+
+    /**
+     * 시트의 셀과 병합 영역(`<mergeCells>`)을 합쳐 "보이는 사각형" 목록으로 만듭니다.
+     * 병합 영역은 왼쪽 위 앵커의 글자를 영역 전체가 공유하는 것으로 보고, 빈 병합 영역은 버립니다.
+     */
+    private fun buildRegions(sheet: Sheet): List<Region> {
+        val rows = sheet.rows
+        val out = ArrayList<Region>()
+        val anchors = HashSet<Long>()
+        val covered = HashSet<Long>()
+        fun key(r: Int, c: Int): Long = r.toLong() * 1000L + c
+        for (m in sheet.merges) {
+            anchors.add(key(m.r1, m.c1))
+            for (r in m.r1..m.r2) for (c in m.c1..m.c2) if (r != m.r1 || c != m.c1) covered.add(key(r, c))
+            val t = rows[m.r1]?.get(m.c1)?.text?.trim().orEmpty()
+            if (t.isNotEmpty()) out.add(Region(m.r1, m.c1, m.r2, m.c2, t))
+        }
+        for ((r, cols) in rows) {
+            for ((c, cell) in cols) {
+                val k = key(r, c)
+                if (k in anchors || k in covered) continue
+                val t = cell.text.trim()
+                if (t.isNotEmpty()) out.add(Region(r, c, r, c, t))
+            }
+        }
+        out.sortWith(compareBy({ it.r1 }, { it.c1 }, { it.r2 }, { it.c2 }))
+        return out
+    }
+
+    private fun isMidToken(text: String): Boolean {
+        val t = text.trim().uppercase(java.util.Locale.US)
+        if (t in DUTY_MID_CODES) return true
+        return TIME_MID.matches(t)
+    }
+
+    /** 사람 이름으로 볼 수 있는 값인지(세로 병합 라벨 아래에 따로 놓인 담당자 이름 판별용) */
+    private fun isValueLikeToken(text: String): Boolean {
+        val s = text.trim()
+        if (s.isEmpty()) return false
+        if (s == "E" || s.uppercase() == "TL") return true
+        if (s.startsWith("#")) return true
+        if (HANGUL.containsMatchIn(s)) return !s.contains(' ') && s.length <= 14
+        return false
+    }
+
+    /**
+     * 날짜 시트 아래쪽 직책 표에서 `역할 · 시간/구분 · 담당자` 짝을 모두 읽어 돌려줍니다.
+     *
+     * 구조(실제 데일리태스크 워크북):
+     *  - 시각별 업무 표 아래, `NOTIFICATION` 행 위에 섹션 제목 행(`Inbound`, `Transport Room`,
+     *    `Sales location Management`, `Picking`)이 있고, 그 아래 섹션 열 범위 안에
+     *    `역할 [시간] 담당자` 블록들이 줄맞춤돼 있습니다.
+     *  - 셀은 병합되어 있어 `<mergeCells>` 범위를 채운 뒤 읽습니다.
+     *  - 섹션 전체 너비를 차지하는 병합 셀(`Backroom`, `SAFETY CHECK`)은 소제목으로 보고 소속만 기억합니다.
+     *  - `#VALUE!`, `E`, `TL`, 빈 칸, `NOTIFICATION` 아래 메모, 오른쪽 참고 표(섹션 열 범위 바깥)는 담당자로 쓰지 않습니다.
+     *  - `Roll-call notetaker`처럼 제목 아래 칸에 담당자 이름이 따로 있는 경우도 읽습니다.
+     */
+    private fun parseDutyAssignments(sheet: Sheet, hr: Int): List<DutyAssignment> {
+        val regions = buildRegions(sheet)
+        val notifRow = regions.asSequence()
+            .filter { it.r1 > hr && it.text.trim().equals("NOTIFICATION", ignoreCase = true) }
+            .map { it.r1 }
+            .minOrNull() ?: return emptyList()
+
+        var headerRow = -1
+        for (r in (hr + 1) until notifRow) {
+            if (regions.any { it.r1 == r && it.text.trim().lowercase(java.util.Locale.US) in DUTY_SECTIONS }) {
+                headerRow = r
+                break
+            }
+        }
+        if (headerRow < 0) return emptyList()
+
+        val sections = regions
+            .filter { it.r1 == headerRow && it.text.trim().lowercase(java.util.Locale.US) in DUTY_SECTIONS }
+            .map { Triple(it.c1, it.c2, it.text.trim()) }
+            .sortedBy { it.first }
+        if (sections.isEmpty()) return emptyList()
+
+        val out = ArrayList<DutyAssignment>()
+        for ((sc1, sc2, sectionName) in sections) {
+            val sectionWidth = sc2 - sc1 + 1
+            val sregs = regions.filter { it.r1 > headerRow && it.r1 < notifRow && it.c1 in sc1..sc2 }
+            var subgroup = ""
+            var openLabels = ArrayList<OpenLabel>()
+            for (r in (headerRow + 1) until notifRow) {
+                val active = sregs.filter { it.r1 <= r && r <= it.r2 }.sortedBy { it.c1 }
+                var state = 0 // 0 = 역할 기다림, 1 = 역할 읽음, 2 = 시간/구분 읽음
+                var curRole = ""
+                var curMid = ""
+                val rowOpen = ArrayList<OpenLabel>()
+                for (reg in active) {
+                    val text = reg.text.trim()
+                    if (text.isEmpty()) continue
+                    // 섹션 전체 너비 병합 = 소제목(Backroom / SAFETY CHECK ...)
+                    if (reg.c1 == sc1 && (reg.c2 - reg.c1 + 1) >= sectionWidth * 0.9 && reg.r1 == r) {
+                        subgroup = text
+                        state = 0
+                        continue
+                    }
+                    when (state) {
+                        0 -> {
+                            val open = openLabels.firstOrNull { it.c1 <= reg.c2 && reg.c1 <= it.c2 && it.row < r }
+                            if (open != null && isValueLikeToken(text)) {
+                                openLabels.remove(open)
+                                out.add(DutyAssignment(open.role, "", text, sectionName, subgroup))
+                                continue
+                            }
+                            curRole = text
+                            curMid = ""
+                            rowOpen.add(OpenLabel(curRole, reg.c1, reg.c2, r))
+                            state = 1
+                        }
+                        1 -> {
+                            if (isMidToken(text)) {
+                                curMid = text
+                                state = 2
+                            } else {
+                                if (reg.r1 != r) {
+                                    // 위 행에서 세로로 걸쳐 내려온 담당자 칸(이미 그 행에서 읽음)
+                                    state = 0
+                                    continue
+                                }
+                                out.add(DutyAssignment(curRole, curMid, text, sectionName, subgroup))
+                                rowOpen.removeAll { it.role == curRole && it.row == r }
+                                state = 0
+                            }
+                        }
+                        else -> {
+                            if (reg.r1 != r) {
+                                state = 0
+                                continue
+                            }
+                            out.add(DutyAssignment(curRole, curMid, text, sectionName, subgroup))
+                            rowOpen.removeAll { it.role == curRole && it.row == r }
+                            state = 0
+                        }
+                    }
+                }
+                // 답 없는 역할은 바로 다음 행의 세로 배치 담당자 이름과만 짝지을 수 있게 남깁니다.
+                openLabels = ArrayList(openLabels.filter { it.row >= r - 1 })
+                openLabels.addAll(rowOpen)
+            }
+        }
+        return out
+    }
+
+    /**
+     * 얼리(E) 근무자인지 판별합니다.
+     *  - 근무 구분이 `E`(또는 `E1` · `Early` …, `얼리`)이면 얼리
+     *  - 근무 구분이 비어 있는 행은 업무 구성이 `얼리팀`이거나 출근 시각이 07:00 전이면 얼리
+     *    (M1 · M2 · L 근무자는 업무가 리치 등으로 치우쳐 분류가 얼리팀이 돼도 제외하지 않습니다.)
+     */
+    private fun isEarlyShiftWorker(shift: String, group: String?, declared: IntArray?): Boolean {
+        val s = shift.trim()
+        if (s.isNotEmpty()) {
+            val up = s.uppercase(java.util.Locale.US)
+            if (up == "E" || up.startsWith("E") || s.contains("얼리")) return true
+            return false
+        }
+        if (group == "얼리팀") return true
+        if (declared != null && declared[0] < 7 * 60) return true
+        return false
     }
 
     /** 공백·대소문자를 무시한 이름 비교용 문자열 */

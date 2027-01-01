@@ -22,6 +22,21 @@ class UserPrefs private constructor(context: Context) {
             prefs.edit().putString(KEY_MY_NAME, value.trim()).apply()
         }
 
+    // ── v1.0.2: 마지막으로 가져온 엑셀의 이름 명단(내 이름 선택 팝업용) ──
+    /** 마지막으로 가져온 엑셀의 얼리(E) 제외 이름 목록. 직접 입력 없이 이 목록에서만 고를 수 있습니다. */
+    var knownNames: List<String>
+        get() = NameRoster.decode(prefs.getString(KEY_KNOWN_NAMES, ""))
+        set(value) {
+            prefs.edit().putString(KEY_KNOWN_NAMES, NameRoster.encode(value)).apply()
+        }
+
+    /** 마지막으로 가져온 엑셀에서 얼리(E) 근무로 판별된 이름들 — 선택 목록 안전 필터용. */
+    var earlyNames: List<String>
+        get() = NameRoster.decode(prefs.getString(KEY_EARLY_NAMES, ""))
+        set(value) {
+            prefs.edit().putString(KEY_EARLY_NAMES, NameRoster.encode(value)).apply()
+        }
+
     var overwriteEdited: Boolean
         get() = prefs.getBoolean(KEY_OVERWRITE_EDITED, false)
         set(value) {
@@ -276,6 +291,8 @@ class UserPrefs private constructor(context: Context) {
         const val PREF_NAME = "work_calendar_prefs"
         private const val KEY_CALENDAR_IDS = "calendarIds"
         private const val KEY_MY_NAME = "myName"
+        private const val KEY_KNOWN_NAMES = "knownNamesJson"
+        private const val KEY_EARLY_NAMES = "earlyNamesJson"
         private const val KEY_SEED_CLEARED = "seedCleared"
         private const val KEY_OVERWRITE_EDITED = "overwriteEdited"
         private const val KEY_LAST_SYNC = "lastCalendarSync"
