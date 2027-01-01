@@ -24,8 +24,20 @@ object AppChangelog {
     /** 이 버전의 배포 날짜 (build.gradle.kts 의 BUILD_DATE). */
     val buildDate: String get() = BuildConfig.BUILD_DATE
 
-    /** v1.0.3 달력 칸 Duty 배지 + v1.0.2 당일 내 직책 · 이름 선택 · 얼리 제외 + v1.0.1 화면 켜짐 알람 수정 + v1.0.0 첫 공식 출시 안내만 담습니다. */
+    /** v1.0.4 직책별 짧은 배지 + v1.0.3 달력 칸 Duty 배지 + v1.0.2 당일 내 직책 · 이름 선택 · 얼리 제외 + v1.0.1 화면 켜짐 알람 수정 + v1.0.0 첫 공식 출시 안내만 담습니다. */
     val ENTRIES: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.0.4",
+            date = "2027-01-01",
+            title = "달력 칸 직책별 짧은 배지",
+            items = listOf(
+                "🏷️ 달력 칸 배지가 직책마다 다르게 보여요 — TPR Duty → `Duty`, Backroom Duty → `BR`, Roll-call notetaker → `R-Call`, Return → `Ret`",
+                "🔤 그 외 직책도 읽기 쉬운 짧은 약칭으로 보여 줘요 — Checking/Packing → `Pack`, Air Pick → `Air`, Stock & P-tag → `P-tag`, Hybrid check → `Hyb`, SLM → `SLM`, TSP Return → `TSP`, JIT Hunter → `JIT`, SSFA → `SSFA`, FS → `FS`, TT handover → `TT`, CASY → `CASY` 등",
+                "🎨 직책마다 색을 달리했어요 — 파랑(`Duty`) · 청록(`BR`) · 보라(`R-Call`) · 호박(`Ret`) · 슬레이트(그 외)",
+                "2️⃣ 하루에 직책이 2건 이상이면 우선순위(Duty > BR > R-Call > Ret > 기타)대로 대표 배지 하나를 고르고, 자리가 남으면 `+1`을 붙여요",
+                "📐 자리가 모자라면 글자를 살짝 줄이거나 소형 칩(`D` · `B` · `R`) → 아래 공휴일 줄 오른쪽 → 작은 점 순서로 줄여 날짜 · 공휴일과 겹치지 않게 표시하고, OFF · 빈 날짜 · 직책이 없는 날에는 표시하지 않아요"
+            )
+        ),
         ChangelogEntry(
             version = "1.0.3",
             date = "2027-01-01",

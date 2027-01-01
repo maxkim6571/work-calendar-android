@@ -286,7 +286,7 @@ class CalendarGridView @JvmOverloads constructor(
         }
 
         // v1.2.6: 날짜 줄 오른쪽에 부분 연차(연3h) · 연장근무(+2h) 작은 마커
-        // v1.0.3: 마커가 그려진 왼쪽 끝을 기억해 두었다가 그 왼쪽에 `Duty` 배지를 놓습니다(겹침 방지).
+        // v1.0.3~v1.0.4: 마커가 그려진 왼쪽 끝을 기억해 두었다가 그 왼쪽에 직책 배지를 놓습니다(겹침 방지).
         var markerLeftX = Float.NaN
         if (dayInfo != null) {
             val markers = ArrayList<Pair<String, Int>>()
@@ -327,40 +327,78 @@ class CalendarGridView @JvmOverloads constructor(
             drawCenteredIn(canvas, holiday, left + (holTextEndX - left) / 2f, holTop + holRowH / 2f, textPaint)
         }
 
-        // v1.0.3: 당일 내 직책(duties)이 있는 날 — 날짜 칸 오른쪽에 작은 `Duty` 배지.
-        //  날짜 줄에 자리가 없으면 한 글자 소형 칩(`D`) → 아래 공휴일 줄 오른쪽 → 작은 점 순서로
+        // v1.0.4: 당일 내 직책(duties)이 있는 날 — 직책별 짧은 배지(TPR Duty→Duty, Backroom Duty→BR,
+        //  Roll-call notetaker→R-Call, Return→Ret, 그 외 역할→약칭)를 날짜 칸 오른쪽에 작은 배지로 그립니다.
+        //  날짜 줄에 자리가 없으면 소형 칩(`D` · `B` · `R` …) → 아래 공휴일 줄 오른쪽 → 작은 점 순서로
         //  기존 날짜 숫자 · `오늘` 배지 · 부분 연차/연장 마커 · 공휴일 이름과 겹치지 않게 줄여 그립니다.
-        if (DutyBadgeLogic.shouldShow(dayInfo)) {
-            val badgeTextSize = dp(if (mini) 7f else 8f)
+        //  자리가 아슬아슬하면 글자를 MIN_FULL_TEXT_SP까지 살짝 줄여 소형 칩보다 전체 라벨(`R-Call`)을 먼저 보여 줍니다.
+        val badge = DutyBadgeLogic.primaryBadge(dayInfo)
+        if (badge != null) {
+            val extra = DutyBadgeLogic.extraCount(dayInfo)
+            val baseTextSize = dp(if (mini) 7f else 8f)
+            val minTextSize = dp(DutyBadgeLogic.MIN_FULL_TEXT_SP)
             val badgePadX = dp(3.4f)
-            textPaint.typeface = boldTypeface
-            textPaint.textSize = badgeTextSize
-            val fullBadgeW = textPaint.measureText(DutyBadgeLogic.FULL_LABEL) + badgePadX
-            val compactBadgeW = textPaint.measureText(DutyBadgeLogic.COMPACT_LABEL) + badgePadX
             val dotD = dp(DutyBadgeLogic.DOT_DIAMETER_DP)
             val rowRight = if (markerLeftX.isNaN()) right else markerLeftX - dp(2f)
             val dateRowSpace = rowRight - dateRowEndX - dp(2f)
             val secondRowSpace = right - holTextEndX - dp(1.5f)
-            val place = DutyBadgeLogic.choose(dateRowSpace, secondRowSpace, fullBadgeW, compactBadgeW, dotD)
+
+            textPaint.typeface = boldTypeface
+            textPaint.textSize = baseTextSize
+            val primaryTextW = textPaint.measureText(badge.label).coerceAtLeast(dp(1f))
+            val compactBadgeW = textPaint.measureText(badge.compact) + badgePadX
+
+            // 전체(full) 라벨 후보: 대표 라벨+개수(넓음) → 대표 라벨 → (자리가 모자라면) 글자를 살짝 줄인 대표 라벨
+            //  각 항목은 (문구, 글자 크기, 배지 전체 폭)
+            val variants = ArrayList<Triple<String, Float, Float>>()
+            val fullCandidates = ArrayList<String>()
+            val withExtra = DutyBadgeLogic.labelWithExtra(badge, extra)
+            if (withExtra != badge.label) fullCandidates.add(withExtra)
+            fullCandidates.add(badge.label)
+            for (cand in fullCandidates) {
+                textPaint.textSize = baseTextSize
+                val w = textPaint.measureText(cand) + badgePadX
+                if (w <= max(dateRowSpace, secondRowSpace)) variants.add(Triple(cand, baseTextSize, w))
+            }
+            // 글자를 살짝 줄여서라도(최소 MIN_FULL_TEXT_SP) 대표 라벨 전체를 넣을 수 있으면 소형 칩보다 그쪽을 먼저 그립니다.
+            for (space in floatArrayOf(dateRowSpace, secondRowSpace)) {
+                val availTextW = space - badgePadX - dp(0.5f)
+                if (availTextW <= 0f) continue
+                val fitted = (baseTextSize * availTextW / primaryTextW).coerceAtMost(baseTextSize)
+                if (fitted < minTextSize || fitted >= baseTextSize - dp(0.05f)) continue
+                if (variants.any { it.first == badge.label && abs(it.second - fitted) < dp(0.05f) }) continue
+                variants.add(Triple(badge.label, fitted, primaryTextW * fitted / baseTextSize + badgePadX))
+            }
+
+            val place = DutyBadgeLogic.chooseFrom(
+                dateRowSpacePx = dateRowSpace,
+                secondRowSpacePx = secondRowSpace,
+                fullVariants = variants.map { DutyBadgeLogic.Variant(it.first, it.third) },
+                compactLabel = badge.compact,
+                compactBadgeWidthPx = compactBadgeW,
+                dotDiameterPx = dotD
+            )
             if (place != null) {
                 val onDateRow = place.row == DutyBadgeLogic.ROW_DATE
                 val cy = if (onDateRow) dateCy else holTop + holRowH / 2f
                 val edge = if (onDateRow) rowRight else right
                 if (place.dotOnly) {
                     paint.style = Paint.Style.FILL
-                    paint.color = withAlpha(WcColors.TPR.text, alpha)
+                    paint.color = withAlpha(badge.color, alpha)
                     canvas.drawCircle(edge - dotD / 2f, cy, dotD / 2f, paint)
                 } else {
-                    val bw = if (place.label == DutyBadgeLogic.COMPACT_LABEL) compactBadgeW else fullBadgeW
+                    val variant = variants.firstOrNull { it.first == place.label }
+                    val textSize = variant?.second ?: baseTextSize
+                    val bw = variant?.third ?: compactBadgeW
                     val rowH = if (onDateRow) dateRowH else holRowH
-                    val bh = min(rowH, badgeTextSize + dp(3.4f))
-                    val badge = RectF(edge - bw, cy - bh / 2f, edge, cy + bh / 2f)
+                    val bh = min(rowH, textSize + dp(3.4f))
+                    val badgeRect = RectF(edge - bw, cy - bh / 2f, edge, cy + bh / 2f)
                     paint.style = Paint.Style.FILL
-                    paint.color = withAlpha(WcColors.TPR.solid, alpha)
-                    canvas.drawRoundRect(badge, bh / 2f, bh / 2f, paint)
+                    paint.color = withAlpha(badge.color, alpha)
+                    canvas.drawRoundRect(badgeRect, bh / 2f, bh / 2f, paint)
                     textPaint.color = withAlpha(Color.WHITE, alpha)
-                    textPaint.textSize = badgeTextSize
-                    drawCenteredIn(canvas, place.label, badge.centerX(), badge.centerY(), textPaint)
+                    textPaint.textSize = textSize
+                    drawCenteredIn(canvas, place.label, badgeRect.centerX(), badgeRect.centerY(), textPaint)
                 }
             }
         }

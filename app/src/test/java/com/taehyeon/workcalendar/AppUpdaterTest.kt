@@ -90,9 +90,9 @@ class AppUpdaterTest {
 
     @Test
     fun changelog_listsCurrentAndFirstRelease() {
-        // v1.0.3 달력 칸 Duty 배지 · v1.0.2 당일 직책 · 이름 선택 · v1.0.1 화면 켜짐 알람 수정 · v1.0.0 첫 공식 출시만 담습니다. (지난 1.2.x · 1.3.x 내역 없음)
+        // v1.0.4 직책별 짧은 배지 · v1.0.3 달력 칸 Duty 배지 · v1.0.2 당일 직책 · 이름 선택 · v1.0.1 화면 켜짐 알람 수정 · v1.0.0 첫 공식 출시만 담습니다. (지난 1.2.x · 1.3.x 내역 없음)
         val versions = AppChangelog.ENTRIES.map { it.version }
-        assertEquals(listOf("1.0.3", "1.0.2", "1.0.1", "1.0.0"), versions)
+        assertEquals(listOf("1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"), versions)
         assertEquals(AppChangelog.currentVersion, versions.first())
         val entry = AppChangelog.ENTRIES.first()
         assertEquals("2027-01-01", entry.date)
